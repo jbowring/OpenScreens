@@ -1,4 +1,5 @@
 import Foundation
+import RFBProtocol // MEDIATRACE
 
 /// Fixed-window duplicate detector with O(1) membership and eviction. RTP
 /// sequence numbers wrap, so entries leave the set in arrival order rather
@@ -516,6 +517,7 @@ extension AppleMediaRTPReorderBuffer {
                     forgetActiveFrame()
                 } else if forward >= 0x8000 {
                     result.duplicateOrLatePacketCount += 1
+                    MediaTrace.late(ssrc: ssrc, sequence: sequence, nowNanos: nowNanos) // MEDIATRACE
                     return
                 }
             }
@@ -610,6 +612,7 @@ extension AppleMediaRTPReorderBuffer {
                 let missing = Int(nearest &- next)
                 if shouldForceGap || pending.count >= limits.maximumBufferedPacketsPerStream {
                     noteGap(missing: missing, nearestSequence: nearest, into: &result)
+                    MediaTrace.gaveUp(ssrc: ssrc, first: next, count: missing, nowNanos: nowNanos) // MEDIATRACE
                     next = nearest
                     nextSequence = nearest
                     gapDeadlineNanos = nil

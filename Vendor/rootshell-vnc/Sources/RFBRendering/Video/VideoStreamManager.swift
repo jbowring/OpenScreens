@@ -355,6 +355,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         timedFrameCallback frameCallback: @escaping TimedFrameCallback
     ) {
         lock.lock()
+        MediaTrace.resetFirstLimits(); MediaTrace.log("==== video stream start streamID=\(streamID) \(width)x\(height) tiles=\(numberOfTiles ?? -1)") // MEDIATRACE
         let retiredDecoders = _stopStreamLocked()
         self.streamID = streamID
         self.mediaGeneration = 1
@@ -488,6 +489,7 @@ public final class VideoStreamManager: @unchecked Sendable {
 
         do {
             let packet = try demuxerRef.parsePacket(data)
+            MediaTrace.count("5.vsm.pt\(packet.payloadType)") // MEDIATRACE
             if packet.payloadType == 123 {
                 return feedH264(packet, byteCount: data.count)
             }
@@ -652,6 +654,7 @@ public final class VideoStreamManager: @unchecked Sendable {
     /// This method decodes a packet of the Mac's H.264, which goes to a
     /// decoder separate from the HEVC path.
     private func feedH264(_ packet: RTPDemuxer.RTPPacket, byteCount: Int) -> VideoStreamFeedResult {
+        MediaTrace.order("8c.vsm", ssrc: packet.ssrc, sequence: packet.sequenceNumber) // MEDIATRACE
         lock.lock()
         let h264: H264StreamDecoder?
         if let existing = h264Decoder {

@@ -133,31 +133,51 @@ public struct VNCLogger: Sendable {
 
     /// Log at trace level (most verbose, for detailed protocol dumps).
     public func trace(_ message: String) {
+        #if DEBUG
+        logger.trace("\(message, privacy: .public)")
+        #else
         logger.trace("\(message, privacy: .private)")
+        #endif
         VNCLogRelay.emit(.trace, category: category, message: message)
     }
 
     /// Log at debug level (developer diagnostics).
     public func debug(_ message: String) {
+        #if DEBUG
+        logger.debug("\(message, privacy: .public)")
+        #else
         logger.debug("\(message, privacy: .private)")
+        #endif
         VNCLogRelay.emit(.debug, category: category, message: message)
     }
 
     /// Log at info level (general informational messages).
     public func info(_ message: String) {
+        #if DEBUG
+        logger.info("\(message, privacy: .public)")
+        #else
         logger.info("\(message, privacy: .private)")
+        #endif
         VNCLogRelay.emit(.info, category: category, message: message)
     }
 
     /// Log at warning level (unexpected but recoverable conditions).
     public func warning(_ message: String) {
+        #if DEBUG
+        logger.warning("\(message, privacy: .public)")
+        #else
         logger.warning("\(message, privacy: .private)")
+        #endif
         VNCLogRelay.emit(.warning, category: category, message: message)
     }
 
     /// Log at error level (failures that affect operation).
     public func error(_ message: String) {
+        #if DEBUG
+        logger.error("\(message, privacy: .public)")
+        #else
         logger.error("\(message, privacy: .private)")
+        #endif
         VNCLogRelay.emit(.error, category: category, message: message)
     }
 
@@ -173,7 +193,11 @@ public struct VNCLogger: Sendable {
         let hex = slice.map { String(format: "%02x", $0) }.joined(separator: " ")
         let suffix = data.count > maxBytes ? " ... (\(data.count) bytes total)" : ""
         let msg = "\(label): \(hex)\(suffix)"
+        #if DEBUG
+        logger.debug("\(msg, privacy: .public)")
+        #else
         logger.debug("\(msg, privacy: .private)")
+        #endif
         #endif
     }
 }
