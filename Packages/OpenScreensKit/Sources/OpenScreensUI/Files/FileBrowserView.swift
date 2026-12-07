@@ -182,7 +182,7 @@ public struct FileBrowserView: View {
                 Button("Try Again") {
                     browser.start()
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
             }
         case .ready:
             VStack(spacing: 0) {
@@ -553,10 +553,10 @@ private struct FileSignInCard: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .compatGlassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 Button("Connect", action: submit)
-                    .buttonStyle(.glassProminent)
+                    .compatGlassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSubmit)
             }

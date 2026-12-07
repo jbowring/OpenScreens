@@ -273,6 +273,10 @@ public actor PosixUDPChannel {
             throw VNCProtocolError.ioError("UDP socket() failed: \(errnoString())")
         }
         fd = sock
+        // A send on a socket the session has shut down fails with EPIPE.
+        // Without this option, the failure also raises SIGPIPE, which ends
+        // the whole app instead of the one session.
+        setBoolOption(SO_NOSIGPIPE)
 
         if enableReusePort {
             setBoolOption(SO_REUSEADDR)

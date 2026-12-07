@@ -63,7 +63,7 @@ struct TrackpadDeck: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
+        .compatGlassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 6)
         .padding(.bottom, 4)
     }

@@ -341,17 +341,18 @@ final class AppleMediaRTPIngressTests: XCTestCase {
         marker: Bool,
         payload: UInt8
     ) -> Data {
-        Data([
+        let markerAndType: UInt8 = (marker ? 0x80 : 0x00) | 100
+        return Data([UInt8](arrayLiteral:
             0x80,
-            (marker ? 0x80 : 0x00) | 100,
+            markerAndType,
             UInt8(sequence >> 8), UInt8(sequence & 0xff),
             UInt8((timestamp >> 24) & 0xff),
             UInt8((timestamp >> 16) & 0xff),
             UInt8((timestamp >> 8) & 0xff),
             UInt8(timestamp & 0xff),
             0x00, 0x00, 0x00, 0x07,
-            payload,
-        ])
+            payload
+        ))
     }
 
     private func rtpPacketWithFrameExtension(
@@ -362,9 +363,10 @@ final class AppleMediaRTPIngressTests: XCTestCase {
         frameSequenceNumber: UInt16,
         payload: UInt8
     ) -> Data {
-        Data([
+        let markerAndType: UInt8 = (marker ? 0x80 : 0x00) | 100
+        return Data([UInt8](arrayLiteral:
             0x90,
-            (marker ? 0x80 : 0x00) | 100,
+            markerAndType,
             UInt8(sequence >> 8), UInt8(sequence & 0xff),
             UInt8((timestamp >> 24) & 0xff),
             UInt8((timestamp >> 16) & 0xff),
@@ -376,8 +378,8 @@ final class AppleMediaRTPIngressTests: XCTestCase {
             UInt8(totalPacketsPerFrame & 0xff),
             UInt8(frameSequenceNumber >> 8),
             UInt8(frameSequenceNumber & 0xff),
-            payload,
-        ])
+            payload
+        ))
     }
 }
 

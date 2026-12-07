@@ -813,7 +813,7 @@ final class DecodedPicturePresentationTests: XCTestCase {
         func send(_ unit: Data, endsThePicture: Bool) {
             // Version 2, payload type 100, one timestamp, one source.
             var packet = Data([
-                0x80, (endsThePicture ? 0x80 : 0) | 100,
+                0x80, UInt8((endsThePicture ? 0x80 : 0) | 100),
                 UInt8(sequence >> 8), UInt8(sequence & 0xff),
                 0, 0, 0, 1,
                 0, 0, 0, 7,

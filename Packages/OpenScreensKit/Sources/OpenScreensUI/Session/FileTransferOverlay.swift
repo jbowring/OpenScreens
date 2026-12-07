@@ -189,7 +189,7 @@ struct FileFetchTarget: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 18)
         .frame(width: Self.size.width, height: Self.size.height)
-        .glassEffect(
+        .compatGlassEffect(
             .regular.tint(Color.accentColor.opacity(isTargeted ? 0.95 : 0.7)), in: .capsule)
         .shadow(color: .black.opacity(0.3), radius: 10, y: 3)
         .scaleEffect(isTargeted ? 1.05 : 1)
