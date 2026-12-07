@@ -1,4 +1,5 @@
 import Foundation
+import RFBProtocol // MEDIATRACE
 
 /// Fixed-window duplicate detector with O(1) membership and eviction. RTP
 /// sequence numbers wrap, so entries leave the set in arrival order rather
@@ -321,6 +322,7 @@ struct AppleMediaRTPReorderBuffer {
                 state.activeFrameSequenceNumber = nil
             } else if forward >= 0x8000 {
                 result.duplicateOrLatePacketCount += 1
+                MediaTrace.late(ssrc: ssrc, sequence: sequence, nowNanos: nowNanos) // MEDIATRACE
                 streams[ssrc] = state
                 return finalizeCompoundGapHold(result)
             }
@@ -485,6 +487,7 @@ struct AppleMediaRTPReorderBuffer {
                     frameRTPTimestamp: frame.timestamp,
                     estimatedFramePacketCount: frame.packetCount,
                     frameSequenceNumber: frame.sequenceNumber))
+                MediaTrace.gaveUp(ssrc: ssrc, first: next, count: missing, nowNanos: nowNanos) // MEDIATRACE
                 next = nearest
                 state.nextSequence = nearest
                 state.gapDeadlineNanos = nil

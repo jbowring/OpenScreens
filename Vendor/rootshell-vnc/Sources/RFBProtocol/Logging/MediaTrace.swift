@@ -109,6 +109,42 @@ public enum MediaTrace {
         }
     }
 
+    nonisolated(unsafe) private static var givenUp: [UInt64: UInt64] = [:]
+
+    /// This method records when the reorder buffer gave up waiting for
+    /// `count` packets from `first` on, so a packet that comes later shows
+    /// how late it was.
+    public static func gaveUp(ssrc: UInt32, first: UInt16, count: Int, nowNanos: UInt64) {
+        guard isEnabled, count > 0, count <= 512 else { return }
+        lock.lock()
+        if givenUp.count > 20_000 {
+            givenUp = givenUp.filter { nowNanos &- $0.value < 10_000_000_000 }
+        }
+        for offset in 0..<count {
+            givenUp[UInt64(ssrc) << 16 | UInt64(first &+ UInt16(offset))] = nowNanos
+        }
+        lock.unlock()
+    }
+
+    /// This method logs how long after the buffer gave up on it a late
+    /// packet came, and counts it in a bucket: `8d.late.lt5ms`, `lt20ms`,
+    /// `lt50ms`, `lt100ms`, `lt250ms`, `ge250ms`, or `unknown`.
+    public static func late(ssrc: UInt32, sequence: UInt16, nowNanos: UInt64) {
+        guard isEnabled else { return }
+        lock.lock()
+        let since = givenUp.removeValue(forKey: UInt64(ssrc) << 16 | UInt64(sequence))
+        lock.unlock()
+        guard let since else {
+            count("8d.late.unknown")
+            return
+        }
+        let ms = Double(nowNanos &- since) / 1_000_000
+        let bucket = ms < 5 ? "lt5ms" : ms < 20 ? "lt20ms" : ms < 50 ? "lt50ms"
+            : ms < 100 ? "lt100ms" : ms < 250 ? "lt250ms" : "ge250ms"
+        count("8d.late.\(bucket)")
+        log("late packet ssrc=\(String(ssrc, radix: 16)) seq=\(sequence) came \(String(format: "%.1f", ms)) ms after the buffer gave up on it")
+    }
+
     /// This function returns up to `limit` bytes of `data` as hex.
     public static func hex(_ data: Data, limit: Int = 32) -> String {
         let bytes = data.prefix(limit).map { String(format: "%02x", $0) }.joined()
