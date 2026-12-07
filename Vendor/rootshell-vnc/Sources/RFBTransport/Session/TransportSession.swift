@@ -754,6 +754,10 @@ public actor TransportSession {
     private var appleRCTLEchoArrivalNanos: UInt64 = 0
     private var appleRCTLEchoPacketCount: UInt32 = 0
     private var appleMediaReceiveBandwidthEstimator = AppleMediaReceiveBandwidthEstimator()
+    private var appleMediaLastTMMBRNanos: UInt64 = 0
+    /// This controller keeps the bitrate cap across media generations, because
+    /// a new generation does not change the network path.
+    private var appleMediaBitrateCapController = AppleMediaBitrateCapController()
     /// The user's maximum screen bitrate in bits per second, or nil for none.
     private var appleMediaMaximumBitrateBps: UInt64?
     private var appleMediaQualityWindowStartNanos: UInt64 = 0
@@ -5947,6 +5951,16 @@ public actor TransportSession {
         log.debug("Sent Apple media stream configuration and request udpPort=\(mediaUDPPort)")
     }
 
+    /// The bitrate cap for the next offer: the lower of the user's maximum
+    /// and the automatic cap, or nil when neither is set.
+    private var appleMediaOfferBitrateCap: UInt64? {
+        let automatic = appleMediaBitrateCapController.capBps.map { UInt64($0) }
+        switch (appleMediaMaximumBitrateBps, automatic) {
+        case let (manual?, automatic?): return min(manual, automatic)
+        case let (manual, automatic): return manual ?? automatic
+        }
+    }
+
     /// This method sets the maximum screen bitrate in High Performance mode,
     /// in bits per second, or removes it with nil. A Mac never sends its
     /// screen below 20 Mbit/s otherwise. During a running media stream the
@@ -6160,7 +6174,7 @@ public actor TransportSession {
             tilesPerFrame: UInt64(selectedAppleMediaTilesPerFrame(
                 pixelWidth: Int(profileWidth),
                 pixelHeight: Int(profileHeight))),
-            maximumBitrateBps: appleMediaMaximumBitrateBps
+            maximumBitrateBps: appleMediaOfferBitrateCap
         )
         log.debug(
             "Generated Apple media \(mode == 8 ? "audio" : "screen") offer "
@@ -6392,6 +6406,8 @@ public actor TransportSession {
         appleLastKeyframeRequestNanos = 0
         appleMediaLocalSSRC = 0
 
+        appleMediaBitrateCapController.noteMediaGeneration(
+            now: Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000)
         if transition.isReconfiguration {
             log.info(
                 "Beginning in-session Apple media generation \(transition.generation)")
@@ -7679,6 +7695,23 @@ public actor TransportSession {
         appleRCTLEchoPacketCount = appleRCTLTotalPacketsReceived &- 1
     }
 
+    /// This method returns a TMMBR to add to the next RCTL packet, at most
+    /// once a second, when the `RootshellAppleTMMBRKbps` default or
+    /// `ROOTSHELL_VNC_APPLE_TMMBR_KBPS` sets a limit. Apple's viewer sends its
+    /// TMMBR "in the next RTCP interval", that is, inside its regular RTCP
+    /// packet. This is for testing how the Mac answers a TMMBR.
+    private func appleMediaTMMBRToAppend(senderSSRC: UInt32) -> Data? {
+        let setting = runtimeEnvironment["ROOTSHELL_VNC_APPLE_TMMBR_KBPS"]
+            ?? UserDefaults.standard.string(forKey: "RootshellAppleTMMBRKbps")
+        guard let kbps = setting.flatMap(UInt64.init), kbps > 0 else { return nil }
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now &- appleMediaLastTMMBRNanos >= 1_000_000_000,
+              let (ssrc, _) = appleMediaCompoundBaseVideoSource() else { return nil }
+        appleMediaLastTMMBRNanos = now
+        log.info("Adding TMMBR \(kbps) kbps for media ssrc=0x\(String(ssrc, radix: 16)) to RCTL")
+        return appleMediaTMMBRPacket(senderSSRC: senderSSRC, mediaSSRC: ssrc, bitrateBps: kbps * 1_000)
+    }
+
     /// Build and send one RTCP APP "RCTL" rate-control feedback packet:
     /// `80 CC 00 07 [SSRC] "RCTL" [20-byte payload]`, SRTCP-protected. The
     /// 20-byte payload carries our measured received bitrate (kbps), loss,
@@ -7718,6 +7751,22 @@ public actor TransportSession {
         let nowSeconds = Double(now) / 1_000_000_000
         if let controller = appleMediaRateController {
             controller.update(now: nowSeconds)
+        }
+        // The automatic cap is off unless `RootshellAppleAdaptiveCap` is set:
+        // asking the Mac to restart the stream mid-session makes it reset the
+        // connection, which locks its screen.
+        if UserDefaults.standard.bool(forKey: "RootshellAppleAdaptiveCap"),
+           let newCap = appleMediaBitrateCapController.update(
+            now: nowSeconds,
+            lostPackets: intervalLost,
+            receivedKbps: (appleMediaRateController?.throughputBps(now: nowSeconds) ?? 0) / 1_000) {
+            // The Mac keeps the stream at 20 Mbit/s or more whatever the
+            // feedback says. Only the offer's maximum limits it below that,
+            // so a new cap takes a new media generation.
+            log.warning("Renegotiating the media stream with "
+                + (newCap.map { "a \(Int($0 / 1_000)) kbps cap" } ?? "no cap")
+                + " after measuring the path")
+            Task { [weak self] in await self?.renegotiateAppleMediaForBitrateCap() }
         }
 
         // Native reports its packet-train estimate (zero until the first
@@ -7805,9 +7854,10 @@ public actor TransportSession {
         // The feedback-only profile sends an RCTL APP packet by itself;
         // ordinary Receiver Reports have their own 1 Hz loop below.
         for (route, channels) in targets {
-            let app = appleMediaRCTLPacket(
+            var app = appleMediaRCTLPacket(
                 senderSSRC: route.localSSRC,
                 feedback: feedback)
+            if let tmmbr = appleMediaTMMBRToAppend(senderSSRC: route.localSSRC) { app.append(tmmbr) }
             guard let protected = try? route.sendRTCPContext.protect(
                 app,
                 senderSSRC: route.localSSRC) else { continue }
