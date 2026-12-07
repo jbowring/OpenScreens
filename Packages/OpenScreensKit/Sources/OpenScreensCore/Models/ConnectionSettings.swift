@@ -22,6 +22,8 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
     public var frameRate: Int
     /// Brightness multiplier applied to the picture on HDR-capable screens.
     public var brightnessBoost: Double
+    /// The most a Mac may send in High Performance mode.
+    public var maximumBitrate: VideoBitrateLimit
 
     // MARK: Remote Desktop
 
@@ -102,6 +104,7 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         windowsLook: WindowsLook = WindowsLook(),
         windowsScale: Int = 100,
         windowsFullResolution: Bool = false,
+        maximumBitrate: VideoBitrateLimit = .unlimited,
         remoteAudio: Bool = true,
         syncVideoToAudio: Bool = false,
         pictureInPicture: PictureInPictureMode = .onDemand,
@@ -136,6 +139,7 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         self.windowsLook = windowsLook
         self.windowsScale = Self.usableWindowsScale(windowsScale)
         self.windowsFullResolution = windowsFullResolution
+        self.maximumBitrate = maximumBitrate
         self.remoteAudio = remoteAudio
         self.syncVideoToAudio = syncVideoToAudio
         self.pictureInPicture = pictureInPicture
@@ -185,6 +189,7 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
             try c.decodeIfPresent(Int.self, forKey: .windowsScale) ?? d.windowsScale)
         windowsFullResolution = try c.decodeIfPresent(Bool.self, forKey: .windowsFullResolution)
             ?? d.windowsFullResolution
+        maximumBitrate = try c.decodeIfPresent(VideoBitrateLimit.self, forKey: .maximumBitrate) ?? d.maximumBitrate
         remoteAudio = try c.decodeIfPresent(Bool.self, forKey: .remoteAudio) ?? d.remoteAudio
         syncVideoToAudio = try c.decodeIfPresent(Bool.self, forKey: .syncVideoToAudio) ?? d.syncVideoToAudio
         pictureInPicture = try c.decodeIfPresent(PictureInPictureMode.self, forKey: .pictureInPicture)
@@ -405,6 +410,40 @@ public struct WindowsLook: Codable, Hashable, Sendable {
         animations = try c.decodeIfPresent(Bool.self, forKey: .animations) ?? d.animations
         visualStyles = try c.decodeIfPresent(Bool.self, forKey: .visualStyles) ?? d.visualStyles
         fontSmoothing = try c.decodeIfPresent(Bool.self, forKey: .fontSmoothing) ?? d.fontSmoothing
+    }
+}
+
+/// The most a Mac may send in High Performance mode.
+///
+/// A Mac sends its High Performance stream at 20 Mbit/s or more, and sends
+/// each frame as one burst. On a slower connection the bursts lose packets,
+/// and the picture smears until the next keyframe. A limit below the
+/// connection's speed keeps the picture sharp.
+public enum VideoBitrateLimit: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case unlimited = 0
+    case fifty = 50
+    case thirty = 30
+    case twenty = 20
+    case fifteen = 15
+    case ten = 10
+    case five = 5
+
+    public var id: Self { self }
+
+    /// The limit in bits per second, or nil for no limit.
+    public var bitsPerSecond: UInt64? {
+        self == .unlimited ? nil : UInt64(rawValue) * 1_000_000
+    }
+
+    public var title: String {
+        self == .unlimited
+            ? String(localized: "No Limit")
+            : String(localized: "\(rawValue) Mbit/s")
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(Int.self)
+        self = VideoBitrateLimit(rawValue: raw) ?? .unlimited
     }
 }
 

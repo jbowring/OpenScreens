@@ -353,16 +353,21 @@ struct AppleMediaNegotiationProfile: Sendable {
     let aspectRatio: AspectRatio
     let supportsHDR: Bool
     let tilesPerFrame: UInt64
+    /// The maximum screen bitrate to offer, in bits per second, or nil for
+    /// the profile's own maxima.
+    let maximumBitrateBps: UInt64?
 
     init(
         framebufferWidth: UInt16,
         framebufferHeight: UInt16,
         supportsHDR: Bool,
-        tilesPerFrame: UInt64 = AppleMediaVideoMode.negotiatedTilesPerFrame
+        tilesPerFrame: UInt64 = AppleMediaVideoMode.negotiatedTilesPerFrame,
+        maximumBitrateBps: UInt64? = nil
     ) {
         self.aspectRatio = .screenCodec
         self.supportsHDR = supportsHDR
         self.tilesPerFrame = tilesPerFrame
+        self.maximumBitrateBps = maximumBitrateBps
         _ = framebufferWidth
         _ = framebufferHeight
     }
@@ -409,7 +414,7 @@ struct AppleMediaNegotiationProfile: Sendable {
         }
         blob.string(field: 6, "Viceroy 1.7.0")
         blob.varint(field: 8, 0) // basebandCodecSampleRate (not used for this mode)
-        for setting in Self.bandwidthSettings {
+        for setting in Self.bandwidthSettings(cappedAt: maximumBitrateBps ?? Self.maximumBitrateOverride) {
             blob.message(field: 9, setting.serialized)
         }
         blob.varint(field: 13, ntpTimestamp)
@@ -524,9 +529,32 @@ struct AppleMediaNegotiationProfile: Sendable {
         .init(legacyMode: 1, maximum: 299),                                  // default Wi-Fi
     ]
 
+    /// The maximum screen bitrate in bits per second, if the user set one with
+    /// `ROOTSHELL_VNC_APPLE_MAX_BITRATE_MBPS` or the `RootshellAppleMaxBitrateMbps`
+    /// default. A lower cap helps on a path that drops bursts of packets.
+    static var maximumBitrateOverride: UInt64? {
+        let setting = ProcessInfo.processInfo.environment["ROOTSHELL_VNC_APPLE_MAX_BITRATE_MBPS"]
+            ?? UserDefaults.standard.string(forKey: "RootshellAppleMaxBitrateMbps")
+        guard let megabits = setting.flatMap(Double.init), megabits > 0 else { return nil }
+        return UInt64(megabits * 1_000_000)
+    }
+
+    /// This function returns `bandwidthSettings` with every extended maximum
+    /// lowered to `cap`, when there is one. The order of the entries stays
+    /// the same.
+    private static func bandwidthSettings(cappedAt cap: UInt64?) -> [BandwidthSetting] {
+        guard let cap else { return bandwidthSettings }
+        return bandwidthSettings.map { setting in
+            guard setting.extendedMode != nil, setting.maximum > cap else { return setting }
+            var capped = setting
+            capped.maximum = cap
+            return capped
+        }
+    }
+
     private struct BandwidthSetting: Sendable {
         let legacyMode: UInt64
-        let maximum: UInt64
+        var maximum: UInt64
         var extendedMode: UInt64?
 
         init(legacyMode: UInt64, maximum: UInt64, extendedMode: UInt64? = nil) {

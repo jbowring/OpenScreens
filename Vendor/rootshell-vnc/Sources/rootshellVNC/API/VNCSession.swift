@@ -1214,6 +1214,9 @@ public final class VNCSession {
     /// The desktop size wanted from a conventional VNC server.
     @ObservationIgnored
     private var wantedStandardDesktopSize: StandardDesktopSize?
+    /// The maximum screen bitrate wanted in High Performance mode.
+    @ObservationIgnored
+    private var wantedMaximumVideoBitrate: UInt64?
     @ObservationIgnored
     private var standardDesktopSizeTask: Task<Void, Never>?
 
@@ -2152,6 +2155,21 @@ public final class VNCSession {
     ) -> CGSize? {
         RemoteDisplaySize.matching(viewSize: viewSize, minimumPointSize: minimumPointSize)
             .map { CGSize(width: Int($0.pixelWidth), height: Int($0.pixelHeight)) }
+    }
+
+    /// Sets the maximum screen bitrate of High Performance mode in bits per
+    /// second, now and after every reconnection, or removes it with nil.
+    ///
+    /// A Mac keeps its High Performance stream between 20 and 60 Mbit/s and
+    /// sends each frame as one burst. On a slower path the bursts lose
+    /// packets, and the picture smears until the next keyframe. A maximum
+    /// below the path's speed avoids the loss. A change during a session
+    /// renegotiates the stream without reconnecting.
+    public func setMaximumVideoBitrate(_ bitsPerSecond: UInt64?) {
+        guard bitsPerSecond != wantedMaximumVideoBitrate else { return }
+        wantedMaximumVideoBitrate = bitsPerSecond
+        guard let transport = transportSession else { return }
+        Task { await transport.setAppleMediaMaximumBitrate(bitsPerSecond) }
     }
 
     /// Asks a conventional VNC server for a desktop of this many pixels, now
@@ -4354,6 +4372,7 @@ public final class VNCSession {
             requiresServerIdentity: configuration.requiresServerIdentity)
         negotiatedCursorRendering = cursorRendering
         transportSession = transport
+        await transport.setAppleMediaMaximumBitrate(wantedMaximumVideoBitrate)
 
         if configuration.displaySizingMode == .matchClient,
            let preparedClientDisplaySize {

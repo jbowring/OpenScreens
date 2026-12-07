@@ -260,6 +260,7 @@ public final class RemoteSession: Identifiable {
         }
         self.requestedQuality = computer.settings.quality
         let engine = VNCSession(configuration: Self.configuration(for: computer))
+        engine.setMaximumVideoBitrate(computer.settings.maximumBitrate.bitsPerSecond)
         self.engine = engine
         self.clipboard = VNCClipboardSynchronizer(session: engine)
         self.viewport.scaling = computer.settings.scaling
@@ -1269,6 +1270,8 @@ public final class RemoteSession: Identifiable {
         }
         engine.videoBandRenderer.setBrightnessGain(newSettings.brightnessBoost)
         engine.secondaryVideoBandRenderer.setBrightnessGain(newSettings.brightnessBoost)
+        // The Mac renegotiates the stream for a new limit without a reconnection.
+        engine.setMaximumVideoBitrate(newSettings.maximumBitrate.bitsPerSecond)
 
         // A Mac makes its client-sized display as part of the handshake. A
         // VNC server is simply asked for another size.

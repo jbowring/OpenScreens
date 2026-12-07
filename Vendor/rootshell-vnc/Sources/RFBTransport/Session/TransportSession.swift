@@ -754,6 +754,8 @@ public actor TransportSession {
     private var appleRCTLEchoArrivalNanos: UInt64 = 0
     private var appleRCTLEchoPacketCount: UInt32 = 0
     private var appleMediaReceiveBandwidthEstimator = AppleMediaReceiveBandwidthEstimator()
+    /// The user's maximum screen bitrate in bits per second, or nil for none.
+    private var appleMediaMaximumBitrateBps: UInt64?
     private var appleMediaQualityWindowStartNanos: UInt64 = 0
     private var appleMediaQualityWindowReceived = 0
     private var appleMediaQualityWindowLost = 0
@@ -5945,6 +5947,40 @@ public actor TransportSession {
         log.debug("Sent Apple media stream configuration and request udpPort=\(mediaUDPPort)")
     }
 
+    /// This method sets the maximum screen bitrate in High Performance mode,
+    /// in bits per second, or removes it with nil. A Mac never sends its
+    /// screen below 20 Mbit/s otherwise. During a running media stream the
+    /// method renegotiates the stream, so the new maximum applies within
+    /// about a second.
+    public func setAppleMediaMaximumBitrate(_ bitsPerSecond: UInt64?) async {
+        guard bitsPerSecond != appleMediaMaximumBitrateBps else { return }
+        appleMediaMaximumBitrateBps = bitsPerSecond
+        log.info("Maximum screen bitrate set to "
+            + (bitsPerSecond.map { "\($0 / 1_000) kbps" } ?? "none"))
+        guard sentAppleMediaStreamConfiguration else { return }
+        await renegotiateAppleMediaForBitrateCap()
+    }
+
+    /// This method makes the Mac renegotiate the media stream, so the next
+    /// offer carries a new bitrate cap. It sends the current virtual display
+    /// configuration again. The Mac answers a display configuration with AVC
+    /// message 1, which asks for fresh offers on the same encryption keys.
+    /// A repeated media stream request instead makes the Mac start the
+    /// stream again with new keys, and the session does not survive that.
+    private func renegotiateAppleMediaForBitrateCap() async {
+        guard usesAppleVirtualDisplays,
+              appleDisplayReconfigurationGeneration == nil,
+              let size = lastSentRemoteDisplaySize else {
+            log.info("Bitrate cap renegotiation skipped: no settled virtual display")
+            return
+        }
+        do {
+            try await sendAppleVirtualDisplaySize(size)
+        } catch {
+            log.error("Could not renegotiate for the bitrate cap: \(error.localizedDescription)")
+        }
+    }
+
     /// Ask the server to restart the Apple media stream. Every stream offer
     /// bootstraps a fresh generation with parameter sets and an IRAP, so this
     /// is the recovery of last resort when the initial bootstrap was damaged
@@ -6123,7 +6159,8 @@ public actor TransportSession {
             supportsHDR: appleMediaSupportsHDR,
             tilesPerFrame: UInt64(selectedAppleMediaTilesPerFrame(
                 pixelWidth: Int(profileWidth),
-                pixelHeight: Int(profileHeight)))
+                pixelHeight: Int(profileHeight))),
+            maximumBitrateBps: appleMediaMaximumBitrateBps
         )
         log.debug(
             "Generated Apple media \(mode == 8 ? "audio" : "screen") offer "
