@@ -87,6 +87,7 @@ final class H264Depacketizer {
     private func feedInStream(_ packet: RTPDemuxer.RTPPacket) -> Output {
         if let expected = expectedSequenceNumber,
            Int16(bitPattern: packet.sequenceNumber &- expected) < 0 {
+            MediaTrace.count("6.h264.latePacketsDropped") // MEDIATRACE
             return Output()
         }
         expectedSequenceNumber = packet.sequenceNumber &+ 1
@@ -96,8 +97,10 @@ final class H264Depacketizer {
     /// This method processes one packet in sequence order.
     private func process(_ packet: RTPDemuxer.RTPPacket) -> Output {
         var output = Output()
+        MediaTrace.first(80, "6.h264.packet", "seq=\(packet.sequenceNumber) ts=\(packet.timestamp) m=\(packet.marker) len=\(packet.payload.count) nal=\(packet.payload.first.map { $0 & 0x1f } ?? 255) fu=\(packet.payload.count > 1 && packet.payload.first.map { $0 & 0x1f } == 28 ? "s\(packet.payload[packet.payload.startIndex + 1] >> 7)e\((packet.payload[packet.payload.startIndex + 1] >> 6) & 1)t\(packet.payload[packet.payload.startIndex + 1] & 0x1f)" : "-") head=\(MediaTrace.hex(packet.payload, limit: 8))") // MEDIATRACE
 
         if let last = lastSequenceNumber, packet.sequenceNumber != last &+ 1 {
+            MediaTrace.count("6.h264.seqGaps"); MediaTrace.first(20, "6.h264.gap", "expected=\(last &+ 1) got=\(packet.sequenceNumber)") // MEDIATRACE
             output.lostPackets = true
             currentIsDamaged = true
             fragment = nil
@@ -127,6 +130,7 @@ final class H264Depacketizer {
             currentIsDamaged = false
             fragment = nil
         }
+        if currentIsDamaged { MediaTrace.count("6.h264.unitsDroppedDamaged") } // MEDIATRACE
         guard !currentIsDamaged, !currentNALUnits.isEmpty, let timestamp = currentTimestamp else {
             return nil
         }
@@ -313,6 +317,8 @@ final class H264StreamDecoder: @unchecked Sendable {
             log.info("H.264 stream changed SSRC; waiting for a keyframe")
             awaitingKeyframe = true
         }
+        MediaTrace.count("6.h264.packets"); MediaTrace.count("6.h264.units", by: output.accessUnits.count); MediaTrace.count("6.h264.keyframes", by: output.accessUnits.filter(\.isKeyframe).count) // MEDIATRACE
+        if output.parameterSets != nil { MediaTrace.log("h264 parameter sets seq=\(packet.sequenceNumber)") } // MEDIATRACE
 
         failureLock.lock()
         let failed = decodeFailed
@@ -345,6 +351,7 @@ final class H264StreamDecoder: @unchecked Sendable {
         for unit in output.accessUnits {
             if awaitingKeyframe {
                 guard unit.isKeyframe else {
+                    MediaTrace.count("6.h264.skippedAwaitingKeyframe") // MEDIATRACE
                     continue
                 }
                 awaitingKeyframe = false
@@ -355,6 +362,7 @@ final class H264StreamDecoder: @unchecked Sendable {
             }
             if decode(unit, ssrc: packet.ssrc, session: session, format: formatDescription) {
                 decodedCount += 1
+                MediaTrace.count("7.vt.submitted") // MEDIATRACE
             }
         }
         return decodedCount
@@ -368,6 +376,7 @@ final class H264StreamDecoder: @unchecked Sendable {
             return
         }
         lastKeyframeRequestNanos = now
+        MediaTrace.count("6.h264.keyframeRequests") // MEDIATRACE
         onLoss(ssrc)
     }
 
@@ -581,9 +590,11 @@ final class H264StreamDecoder: @unchecked Sendable {
                 return
             }
             guard let imageBuffer else { return }
+            MediaTrace.count("7.vt.decoded") // MEDIATRACE
             callback(imageBuffer, ssrc, VideoFrameTiming(rtpTimestamp: rtpTimestamp))
         }
         if decodeStatus != noErr {
+            MediaTrace.first(10, "7.vt.submitFailure", "status=\(decodeStatus)") // MEDIATRACE
             log.warning("H.264 decode submission failed: \(decodeStatus)")
             awaitingKeyframe = true
             return false
@@ -595,6 +606,7 @@ final class H264StreamDecoder: @unchecked Sendable {
         failureLock.lock()
         decodeFailed = true
         failureLock.unlock()
+        MediaTrace.count("7.vt.failed"); MediaTrace.first(10, "7.vt.failure", "status=\(status)") // MEDIATRACE
     }
 }
 

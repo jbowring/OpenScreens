@@ -412,6 +412,8 @@ public actor PosixUDPChannel {
         let sent: Int = data.withUnsafeBytes { raw in
             Darwin.send(fd, raw.baseAddress, raw.count, 0)
         }
+        if sent < 0 { MediaTrace.count("4.udp.fd\(fd).sendFailed"); MediaTrace.first(10, "4.udp.sendError", "fd=\(fd) len=\(data.count) errno=\(errno) \(String(cString: strerror(errno)))") } // MEDIATRACE
+        if sent >= 0 { MediaTrace.count("4.udp.fd\(fd).sent") } // MEDIATRACE
         if sent < 0 {
             throw VNCProtocolError.ioError("UDP send failed: \(errnoString())")
         }
@@ -471,9 +473,11 @@ public actor PosixUDPChannel {
                         data: Data(bytes: read, count: n),
                         arrivalNanos: DispatchTime.now().uptimeNanoseconds))
                 } else {
+                    if n < 0, errno != EAGAIN, errno != EWOULDBLOCK { MediaTrace.log("udp fd=\(capturedFD) recv errno=\(errno)") } // MEDIATRACE
                     break
                 }
             }
+            MediaTrace.count("1.udp.fd\(capturedFD).datagrams", by: batch.count) // MEDIATRACE
             if !batch.isEmpty {
                 self?.publishBatchInOrder(batch)
             }
