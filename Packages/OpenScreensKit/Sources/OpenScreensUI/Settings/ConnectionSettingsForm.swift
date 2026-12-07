@@ -152,6 +152,16 @@ struct ConnectionSettingsForm: View {
                 }
                 .disabled(!isHighPerformance)
 
+                Picker(selection: $settings.maximumBitrate) {
+                    ForEach(VideoBitrateLimit.allCases) { limit in
+                        Text(limit.title).tag(limit)
+                    }
+                } label: {
+                    Text("Maximum Bitrate")
+                    Text("Lower it on a slow connection if the picture smears. The Mac otherwise sends at least 20 Mbit/s.")
+                }
+                .disabled(!isHighPerformance)
+
                 if isHighPerformance, settings.resolution == .matchWindow {
                     Toggle(isOn: $settings.moreSpace) {
                         Text("More Space on Small Screens")

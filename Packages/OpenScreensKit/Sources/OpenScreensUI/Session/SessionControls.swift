@@ -31,6 +31,17 @@ struct QualityMenuItems: View {
         }
         .pickerStyle(.inline)
 
+        if session.settings.quality == .highPerformance, session.computer.kind.isApple {
+            Picker("Maximum Bitrate", selection: Binding(
+                get: { session.settings.maximumBitrate },
+                set: { limit in session.update { $0.maximumBitrate = limit } })
+            ) {
+                ForEach(VideoBitrateLimit.allCases) { limit in
+                    Text(limit.title).tag(limit)
+                }
+            }
+        }
+
         if let reason = session.fallbackReason {
             Section("Running in Standard") {
                 Text(reason)
