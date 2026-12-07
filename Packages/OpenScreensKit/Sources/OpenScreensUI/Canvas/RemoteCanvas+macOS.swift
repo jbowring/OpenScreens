@@ -514,6 +514,14 @@ public final class RemoteCanvasView: NSView {
               event.type == .keyDown else {
             return super.performKeyEquivalent(with: event)
         }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // OpenScreens keeps ⌃⌥⌘ for its own menu commands, such as Toggle
+        // Full Screen, so they work while system shortcuts go to the remote
+        // computer. A ⌃⌥⌘ key with no enabled menu command still goes there.
+        if mods.isSuperset(of: [.control, .option, .command]),
+           NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
         if session.settings.captureSystemShortcuts, pointerIsInside {
             keyDown(with: event)
             return true
@@ -522,7 +530,6 @@ public final class RemoteCanvasView: NSView {
         // remote screen even when the pointer is outside the canvas or system
         // shortcut capture is turned off — otherwise AppKit routes them to the
         // local Edit menu where they beep and never reach the remote computer.
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if mods == .command || mods == [.command, .shift],
            let letter = commandLetter(of: event), Self.editingLetters.contains(letter) {
             keyDown(with: event)
