@@ -1697,8 +1697,19 @@ public final class VNCSession {
     /// Apple may publish Login Window state just before its media offer. Treat
     /// that short negotiation window as High Performance too, otherwise an
     /// immediate confirmation can type into the display about to be retired.
+    /// This tracker counts the High Performance pictures decoded in the
+    /// current media stream.
+    private var highPerformanceDecodedBands: DecodedBandTracker?
+
     private var shouldDeferLoginPasswordForMatchClientStability: Bool {
         guard configuration.displaySizingMode == .matchClient else {
+            return false
+        }
+        // A locked Mac sends no High Performance picture until it is
+        // unlocked, so the display never settles and a deferred password
+        // would wait forever. With no picture decoded there is no resize to
+        // wait out, and the password is typed at once.
+        if isHighPerformanceMode, (highPerformanceDecodedBands?.frameCount ?? 0) == 0 {
             return false
         }
         return isHighPerformanceMode
@@ -5121,6 +5132,7 @@ public final class VNCSession {
         // output and on-screen result can be compared for the same session.
         let frameDumper = DiagnosticFrameDumper.fromEnvironment()
         let decodedBands = DecodedBandTracker()
+        highPerformanceDecodedBands = decodedBands
         let sourceFrames = videoSourceFrames
         let callback: VideoStreamManager.TimedFrameCallback = { pixelBuffer, ssrc, timing in
             frameDumper?.maybeDump(pixelBuffer, ssrc: ssrc)
