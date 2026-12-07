@@ -93,6 +93,40 @@ func appleMediaPictureLossIndicationPacket(senderSSRC: UInt32, mediaSSRC: UInt32
     return packet
 }
 
+/// This function builds an RFC 5104 TMMBR (temporary maximum media stream bit
+/// rate request), which asks the Mac to send `mediaSSRC` at no more than
+/// `bitrateBps`. The Mac accepts it when the offer allows a dynamic maximum
+/// bitrate, and answers with a TMMBN.
+///
+/// The packet is `83 CD 00 04 [sender SSRC] 00000000 [media SSRC] [rate]`.
+/// The rate word is a 6-bit exponent, a 17-bit mantissa and a 9-bit
+/// per-packet overhead in bytes, and the rate is the mantissa times two to
+/// the exponent.
+func appleMediaTMMBRPacket(
+    senderSSRC: UInt32,
+    mediaSSRC: UInt32,
+    bitrateBps: UInt64,
+    overheadBytes: UInt16 = 0
+) -> Data {
+    var mantissa = bitrateBps
+    var exponent: UInt32 = 0
+    while mantissa > 0x1_FFFF {
+        mantissa >>= 1
+        exponent += 1
+    }
+    var packet = Data(capacity: 20)
+    packet.append(0x83) // V=2, P=0, FMT=3
+    packet.append(0xcd) // PT=205, transport-layer feedback
+    appendUInt16BE(4, to: &packet)
+    appendUInt32BE(senderSSRC, to: &packet)
+    appendUInt32BE(0, to: &packet) // RFC 5104 sets the media source to zero.
+    appendUInt32BE(mediaSSRC, to: &packet)
+    appendUInt32BE(
+        exponent << 26 | UInt32(mantissa) << 9 | UInt32(overheadBytes & 0x1ff),
+        to: &packet)
+    return packet
+}
+
 /// This function reports whether a decrypted RTP packet of the Mac's H.264
 /// starts an IDR picture: a single IDR NAL unit, the first FU-A fragment of
 /// one, or a STAP-A that contains one.
