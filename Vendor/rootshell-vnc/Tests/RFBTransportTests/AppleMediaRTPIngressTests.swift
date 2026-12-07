@@ -208,6 +208,21 @@ final class AppleMediaRTPIngressTests: XCTestCase {
         XCTAssertTrue(recovered.gaps.isEmpty)
     }
 
+    func testReleaseOrderKeepsEachStreamInSequence() {
+        func rtp(ssrc: UInt8, sequence: UInt8) -> Data {
+            Data([0x80, 123, 0, sequence, 0, 0, 0, 0, 0, 0, 0, ssrc])
+        }
+        // Stream 1 had packets 1 and 2 held behind a hole in stream 2 (or in
+        // stream 1 itself). When the hole closes, stream 1's packet 3 and
+        // stream 2's packet 5 are released.
+        let held = [rtp(ssrc: 1, sequence: 1), rtp(ssrc: 1, sequence: 2), rtp(ssrc: 3, sequence: 9)]
+        let released = [rtp(ssrc: 2, sequence: 5), rtp(ssrc: 1, sequence: 3)]
+        XCTAssertEqual(
+            AppleMediaRTPReorderBuffer.releaseOrder(released: released, held: held),
+            [rtp(ssrc: 2, sequence: 5), rtp(ssrc: 1, sequence: 1), rtp(ssrc: 1, sequence: 2),
+             rtp(ssrc: 1, sequence: 3), rtp(ssrc: 3, sequence: 9)])
+    }
+
     func testConfirmedCompoundGapGatesBeforeHeldSiblingPackets() {
         var reorder = makeReorderBuffer()
         _ = reorder.insert(packet: packet(10), ssrc: 1, sequence: 10, nowNanos: 0)
