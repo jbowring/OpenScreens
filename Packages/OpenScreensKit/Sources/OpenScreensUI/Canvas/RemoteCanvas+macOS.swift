@@ -248,8 +248,12 @@ public final class RemoteCanvasView: NSView {
             return
         }
         // Draw the pointer at the size it has on the remote screen, but never
-        // so small that it gets lost when the picture is scaled far down.
-        let natural = CGFloat(cursor.height) * session.viewport.scale
+        // so small that it gets lost when the picture is scaled far down. A
+        // Mac sends its pointer images at one pixel per point, for example
+        // its arrow as 28 × 40, also from a Retina display. The picture's
+        // scale is per remote pixel, so the image is first taken to pixels.
+        let natural = CGFloat(cursor.height) * session.remotePixelsPerPoint
+            * session.viewport.scale
         let height = min(max(natural, 14), 96).rounded()
         let key = CursorKey(image: ObjectIdentifier(cursor.image), height: Int(height))
         if key != remoteCursorKey {
