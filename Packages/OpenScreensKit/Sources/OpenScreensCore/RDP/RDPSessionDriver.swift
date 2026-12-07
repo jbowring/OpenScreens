@@ -86,7 +86,7 @@ public final class RDPSessionDriver: ForeignSessionDriver, @unchecked Sendable {
 
     public func start(emit: @escaping @Sendable (SessionEvent) -> Void) async throws {
         let (size, scale) = locked { (wantedSize, wantedScale) }
-        let desktop = size ?? (1600, 1000)
+        let desktop = size ?? (width: 1600, height: 1000)
         let percent = scale ?? options.scalePercent
         var configuration = RDPConfiguration(
             host: context.host,
@@ -354,13 +354,16 @@ public final class RDPSessionDriver: ForeignSessionDriver, @unchecked Sendable {
         }
         let bytesPerPixel = Int(format.bitsPerPixel) / 8
         var out = Data(count: pixels.count / 4 * bytesPerPixel)
-        out.withUnsafeMutableBytes { destination in
-            pixels.withUnsafeBytes { source in
+        out.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
+            pixels.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
                 for i in 0..<(pixels.count / 4) {
-                    let b = UInt32(source[i * 4]), g = UInt32(source[i * 4 + 1]), r = UInt32(source[i * 4 + 2])
-                    let value = (r * UInt32(format.redMax) / 255) << UInt32(format.redShift)
-                        | (g * UInt32(format.greenMax) / 255) << UInt32(format.greenShift)
-                        | (b * UInt32(format.blueMax) / 255) << UInt32(format.blueShift)
+                    let b = UInt32(source[i * 4] as UInt8)
+                    let g = UInt32(source[i * 4 + 1] as UInt8)
+                    let r = UInt32(source[i * 4 + 2] as UInt8)
+                    let red: UInt32 = (r * UInt32(format.redMax) / 255) << UInt32(format.redShift)
+                    let green: UInt32 = (g * UInt32(format.greenMax) / 255) << UInt32(format.greenShift)
+                    let blue: UInt32 = (b * UInt32(format.blueMax) / 255) << UInt32(format.blueShift)
+                    let value = red | green | blue
                     for byte in 0..<bytesPerPixel {
                         let shift = format.bigEndian ? (bytesPerPixel - 1 - byte) * 8 : byte * 8
                         destination[i * bytesPerPixel + byte] = UInt8(truncatingIfNeeded: value >> UInt32(shift))

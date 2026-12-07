@@ -29,7 +29,7 @@ struct NearbyContent: View {
                 Button("Open Settings") {
                     SystemSettings.openLocalNetworkPrivacy()
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
             }
         case .failed(let message):
             ContentUnavailableView {
@@ -40,7 +40,7 @@ struct NearbyContent: View {
                 Button("Try Again") {
                     model.nearby.start()
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
             }
         case .idle, .searching:
             ContentUnavailableView {
@@ -86,7 +86,7 @@ struct TailscaleContent: View {
                 Button("Try Again") {
                     Task { await model.tailscale.refresh() }
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
             }
         case .loading:
             ContentUnavailableView {
@@ -213,7 +213,7 @@ private struct DiscoveredCard: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     DiscoveredStatus(computer: computer, saved: saved)
-                        .glassEffect(.regular, in: .capsule)
+                        .compatGlassEffect(.regular, in: .capsule)
                         .padding(8)
                 }
                 .saturation(computer.isOnline ? 1 : 0.2)

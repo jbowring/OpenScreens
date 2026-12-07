@@ -10,65 +10,86 @@ struct LibrarySidebar: View {
     @State private var groupName = ""
     @State private var showsNewGroup = false
 
+    // The sections are separate properties so the compiler type-checks each
+    // one on its own.
+
+    @ViewBuilder
+    private var builtInSection: some View {
+        Section {
+            row(.all, count: model.library.computers.count)
+            row(.favorites, count: model.library.favorites.count)
+            row(.recents, count: model.library.recents.count)
+        }
+    }
+
+    @ViewBuilder
+    private var groupsSection: some View {
+        Section("Groups") {
+            ForEach(model.library.groups) { group in
+                Label(group.name, systemImage: group.symbolName)
+                    .badge(model.library.computers(in: group.id).count)
+                    .tag(LibraryFilter.group(group.id))
+                    .contextMenu {
+                        Button("Rename…", systemImage: "pencil") {
+                            groupName = group.name
+                            renamingGroup = group
+                        }
+                        Button("Delete Group", systemImage: "trash", role: .destructive) {
+                            if filter == .group(group.id) { filter = .all }
+                            model.library.deleteGroup(group.id)
+                        }
+                    }
+                    .dropDestination(for: String.self) { items, _ in
+                        move(items, to: group.id)
+                        return true
+                    }
+            }
+            .onMove { offsets, destination in
+                model.library.moveGroups(fromOffsets: offsets, toOffset: destination)
+            }
+
+            Button("New Group", systemImage: "plus") {
+                groupName = ""
+                showsNewGroup = true
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var tagsSection: some View {
+        let tags = model.library.allTags
+        if !tags.isEmpty {
+            Section("Tags") {
+                ForEach(tags, id: \.self) { tag in
+                    Label(tag, systemImage: "number")
+                        .tag(LibraryFilter.tag(tag))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var discoverSection: some View {
+        if model.settings.showsNearbyComputers || model.showsTailscale {
+            Section("Discover") {
+                if model.settings.showsNearbyComputers {
+                    row(.nearby, count: model.nearbyComputers.count)
+                }
+                if model.showsTailscale {
+                    row(.tailscale, count: model.tailnetComputers.filter(\.isOnline).count)
+                }
+            }
+        }
+    }
+
     var body: some View {
         List(selection: $filter) {
-            Section {
-                row(.all, count: model.library.computers.count)
-                row(.favorites, count: model.library.favorites.count)
-                row(.recents, count: model.library.recents.count)
-            }
-
-            Section("Groups") {
-                ForEach(model.library.groups) { group in
-                    Label(group.name, systemImage: group.symbolName)
-                        .badge(model.library.computers(in: group.id).count)
-                        .tag(LibraryFilter.group(group.id))
-                        .contextMenu {
-                            Button("Rename…", systemImage: "pencil") {
-                                groupName = group.name
-                                renamingGroup = group
-                            }
-                            Button("Delete Group", systemImage: "trash", role: .destructive) {
-                                if filter == .group(group.id) { filter = .all }
-                                model.library.deleteGroup(group.id)
-                            }
-                        }
-                        .dropDestination(for: String.self) { items, _ in
-                            move(items, to: group.id)
-                        }
-                }
-                .onMove { offsets, destination in
-                    model.library.moveGroups(fromOffsets: offsets, toOffset: destination)
-                }
-
-                Button("New Group", systemImage: "plus") {
-                    groupName = ""
-                    showsNewGroup = true
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
-
-            let tags = model.library.allTags
-            if !tags.isEmpty {
-                Section("Tags") {
-                    ForEach(tags, id: \.self) { tag in
-                        Label(tag, systemImage: "number")
-                            .tag(LibraryFilter.tag(tag))
-                    }
-                }
-            }
-
-            if model.settings.showsNearbyComputers || model.showsTailscale {
-                Section("Discover") {
-                    if model.settings.showsNearbyComputers {
-                        row(.nearby, count: model.nearbyComputers.count)
-                    }
-                    if model.showsTailscale {
-                        row(.tailscale, count: model.tailnetComputers.filter(\.isOnline).count)
-                    }
-                }
-            }
+            builtInSection
+            groupsSection
+            tagsSection
+            discoverSection
         }
         .onChange(of: model.settings.showsNearbyComputers) { _, shows in
             if !shows, filter == .nearby { filter = .all }

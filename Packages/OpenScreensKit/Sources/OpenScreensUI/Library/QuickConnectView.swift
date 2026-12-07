@@ -99,7 +99,7 @@ struct QuickConnectView: View {
                 .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Connect", action: connect)
-                    .buttonStyle(.glassProminent)
+                    .compatGlassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                     .disabled(target == nil)
             }

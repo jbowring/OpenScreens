@@ -125,7 +125,7 @@ private struct ProgressCard: View {
             }
             .animation(.default, value: detail)
             Button("Cancel", role: .cancel, action: onCancel)
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
                 .keyboardShortcut(.cancelAction)
         }
         .padding(26)
@@ -176,15 +176,15 @@ private struct FailureCard: View {
             }
             HStack(spacing: 12) {
                 Button("Close", role: .cancel, action: onClose)
-                    .buttonStyle(.glass)
+                    .compatGlassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 if let onWake {
                     Button("Wake", systemImage: "power", action: onWake)
-                        .buttonStyle(.glass)
+                        .compatGlassButtonStyle()
                         .help("Send a Wake-on-LAN signal, then try again")
                 }
                 Button("Try Again", action: onRetry)
-                    .buttonStyle(.glassProminent)
+                    .compatGlassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -220,14 +220,14 @@ struct SessionChoiceCard: View {
                 Button(action: onLogIn) {
                     Text("Log In as Yourself").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .compatGlassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
                 Button(action: onShare) {
                     Text(shareTitle).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .compatGlassButtonStyle()
                     .keyboardShortcut(.cancelAction)
             }
             .controlSize(.large)
@@ -284,11 +284,11 @@ struct LoginWindowCard: View {
                 Button(action: onDecline) {
                     Text("Not Now").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .compatGlassButtonStyle()
                 Button(action: onLogIn) {
                     Text("Log In").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .compatGlassProminentButtonStyle()
             }
             .controlSize(.large)
         }
@@ -353,16 +353,16 @@ struct HostKeyCard: View {
                     // The safe answer is the default one.
                     Button(prompt.subject == .certificate ? "Trust New Certificate" : "Trust New Key",
                            role: .destructive, action: onTrust)
-                        .buttonStyle(.glass)
+                        .compatGlassButtonStyle()
                     Button("Cancel", role: .cancel, action: onCancel)
-                        .buttonStyle(.glassProminent)
+                        .compatGlassProminentButtonStyle()
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Cancel", role: .cancel, action: onCancel)
-                        .buttonStyle(.glass)
+                        .compatGlassButtonStyle()
                         .keyboardShortcut(.cancelAction)
                     Button("Trust and Connect", action: onTrust)
-                        .buttonStyle(.glassProminent)
+                        .compatGlassProminentButtonStyle()
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -516,10 +516,10 @@ private struct CredentialCard: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .compatGlassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 Button("Connect", action: submit)
-                    .buttonStyle(.glassProminent)
+                    .compatGlassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSubmit)
             }

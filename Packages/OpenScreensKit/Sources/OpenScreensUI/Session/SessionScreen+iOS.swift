@@ -433,7 +433,7 @@ struct SessionControls: View {
                 .fill(.primary.opacity(0.7))
                 .frame(width: 30, height: 4)
                 .frame(width: 58, height: 16)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .compatGlassEffect(.regular.interactive(), in: .capsule)
                 .frame(width: 96, height: 30)
                 .contentShape(.rect)
         }
@@ -479,7 +479,7 @@ struct SessionControls: View {
             }
         }
         .frame(maxWidth: axis == .horizontal ? 560 : nil)
-        .glassEffect(.regular, in: .capsule)
+        .compatGlassEffect(.regular, in: .capsule)
         .simultaneousGesture(TapGesture().onEnded { wasUsed = true })
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
@@ -833,7 +833,7 @@ private struct ExternalDisplayControls: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .glassEffect(.regular, in: .capsule)
+        .compatGlassEffect(.regular, in: .capsule)
         .padding(.top, 4)
     }
 }

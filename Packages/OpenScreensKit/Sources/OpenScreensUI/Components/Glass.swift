@@ -7,12 +7,12 @@ import SwiftUI
 extension View {
     /// A floating glass panel with the app's standard corner radius.
     public func glassPanel(cornerRadius: CGFloat = 26, tint: Color? = nil) -> some View {
-        glassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius, style: .continuous))
+        compatGlassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius, style: .continuous))
     }
 
     /// A glass capsule that responds to touch, for controls.
     public func glassControl(tint: Color? = nil, isInteractive: Bool = true) -> some View {
-        glassEffect(.regular.tint(tint).interactive(isInteractive), in: .capsule)
+        compatGlassEffect(.regular.tint(tint).interactive(isInteractive), in: .capsule)
     }
 
     /// Applies `transform` only when `condition` holds.
@@ -61,7 +61,7 @@ public struct GlassIconButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .compatGlassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(label)
         .help(label)
     }
