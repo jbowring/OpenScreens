@@ -4727,6 +4727,7 @@ public actor TransportSession {
                 if appleMediaComCryptionChannel != nil {
                     do {
                         let record = try decryptAppleMediaComCryptionRecord(encryptedRecord)
+                        MediaTrace.log("tcp comcryption record len=\(record.payload.count) avc=\(findAppleAVCMediaMessage(in: record.payload).map { "type\($0.messageType) body=\(MediaTrace.hex($0.body, limit: 48))" } ?? "none") plain=\(MediaTrace.hex(record.payload, limit: 64))") // MEDIATRACE
                         dumpAppleMediaPlaintextIfRequested(record.payload)
                         dumpAppleMediaServerRecordIfRequested(record.payload)
                         if isAppleFileTransferRecord(record.payload) {
@@ -4767,6 +4768,7 @@ public actor TransportSession {
                     do {
                         let plaintext = try channel.decrypt(encryptedRecord)
                         dumpAppleMediaServerRecordIfRequested(plaintext)
+                        MediaTrace.log("tcp control record len=\(plaintext.count) avc=\(findAppleAVCMediaMessage(in: plaintext).map { "type\($0.messageType) body=\(MediaTrace.hex($0.body, limit: 48))" } ?? "none") plain=\(MediaTrace.hex(plaintext, limit: 64))") // MEDIATRACE
                         if isAppleFileTransferRecord(plaintext) {
                             try await ingestAppleDecryptedRFBPayload(plaintext)
                             continue
@@ -6795,6 +6797,7 @@ public actor TransportSession {
             packet,
             senderSSRC: sender) else { return }
         dumpAppleMediaOutgoingRTCPIfRequested(plaintext: packet, protected: protected)
+        MediaTrace.count("4.tx.KeyframeRequest"); MediaTrace.first(8, "4.tx.KeyframeRequest", "len=\(protected.count)") // MEDIATRACE
         try? await channel.send(protected)
         log.warning("Sent native no-video-displayed FIR media ssrc=0x\(String(mediaSSRC, radix: 16)) "
             + "feedbackStream=\(route.streamIndex) sequence=\(self.appleMediaFIRSeq)")
@@ -6846,6 +6849,8 @@ public actor TransportSession {
 
     private func emitAppleMediaRTPPacket(_ packet: Data) {
         dumpAppleMediaDecodedRTPIfRequested(packet)
+        MediaTrace.count("5.handoff.pt\(packet.count > 1 ? packet[packet.startIndex + 1] & 0x7f : 0)") // MEDIATRACE
+        if packet.count >= 12, packet[packet.startIndex + 1] & 0x7f == 123 { MediaTrace.order("8b.emit", ssrc: appleMediaRTPSSRC(packet) ?? 0, sequence: UInt16(packet[packet.startIndex + 2]) << 8 | UInt16(packet[packet.startIndex + 3])) } // MEDIATRACE
         let displayIndex = appleMediaRTPSSRC(packet)
             .flatMap { appleMediaFeedbackRouteByRemoteSSRC[$0] }
             .map { max(0, $0.streamIndex - 1) }
@@ -6900,8 +6905,10 @@ public actor TransportSession {
         from channel: PosixUDPChannel
     ) {
         dumpAppleMediaUDPDatagramIfRequested(datagram)
+        MediaTrace.first(12, "2.udp.raw", "len=\(datagram.count) \(MediaTrace.hex(datagram, limit: 16))") // MEDIATRACE
 
         if isAppleMediaRTCPPacket(datagram) {
+            MediaTrace.count("2.rx.rtcp") // MEDIATRACE
             handleAppleMediaServerSenderReport(
                 datagram,
                 arrivalNanos: arrivalNanos)
@@ -6910,6 +6917,7 @@ public actor TransportSession {
         }
 
         guard let ssrc = appleMediaRTPSSRC(datagram) else {
+            MediaTrace.count("2.rx.notRTP") // MEDIATRACE
             continuation?.yield(.udpDatagram(datagram))
             return
         }
@@ -6927,12 +6935,14 @@ public actor TransportSession {
                 appleMediaPreKeyDatagrams.removeFirst()
             }
             appleMediaPreKeyDatagrams.append((datagram, channel))
+            MediaTrace.count("2.rx.preKeyBuffered") // MEDIATRACE
             return
         }
 
         // Fast path: SSRC already bound to a context.
         if let context = appleMediaSRTPContextBySSRC[ssrc],
            let packet = try? context.unprotect(datagram) {
+            MediaTrace.count("2.rx.decrypted.ssrc\(String(ssrc, radix: 16))") // MEDIATRACE
             bindAppleMediaFeedbackRouteIfAvailable(
                 receiveContext: context,
                 remoteSSRC: ssrc)
@@ -6947,6 +6957,8 @@ public actor TransportSession {
         // Otherwise find the context whose key authenticates this SSRC.
         for context in appleMediaSRTPContexts {
             if let packet = try? context.unprotect(datagram) {
+                MediaTrace.log("rx bound ssrc=0x\(String(ssrc, radix: 16)) to an SRTP context") // MEDIATRACE
+                MediaTrace.count("2.rx.decrypted.ssrc\(String(ssrc, radix: 16))") // MEDIATRACE
                 appleMediaSRTPContextBySSRC[ssrc] = context
                 bindAppleMediaFeedbackRouteIfAvailable(
                     receiveContext: context,
@@ -6969,6 +6981,7 @@ public actor TransportSession {
         // still forwards raw datagrams.
         if !appleMediaSRTPContexts.isEmpty {
             appleMediaUnprotectFailures &+= 1
+            MediaTrace.count("2.rx.undecryptable.ssrc\(String(ssrc, radix: 16))") // MEDIATRACE
             if appleMediaUnprotectFailures & 0xFF == 1 { // log 1st, then every 256th
                 log.warning("Dropped undecryptable media datagram ssrc=0x\(String(ssrc, radix: 16)) "
                     + "count=\(self.appleMediaUnprotectFailures)")
@@ -7038,6 +7051,8 @@ public actor TransportSession {
         from channel: PosixUDPChannel
     ) {
         guard let header = parseAppleMediaRTPHeader(packet) else { return }
+        MediaTrace.count("3.accept.pt\(header.payloadType)") // MEDIATRACE
+        MediaTrace.first(60, "3.accept.pt\(header.payloadType)", "ssrc=0x\(String(header.ssrc, radix: 16)) seq=\(header.sequenceNumber) ts=\(header.timestamp) m=\(header.marker) len=\(packet.count) head=\(MediaTrace.hex(packet.dropFirst(12), limit: 12))") // MEDIATRACE
         // Video is payload type 100 (HEVC) or 123 (H.264, when the viewer's
         // offer lists only H.264).
         guard header.payloadType == 100 || header.payloadType == 123 else {
@@ -7077,6 +7092,7 @@ public actor TransportSession {
             log.info("First video RTP for ssrc=0x\(String(header.ssrc, radix: 16))")
         }
         if header.payloadType == 123 {
+            if let info = appleMediaRTPMediaControlInfo(packet) { MediaTrace.count("3.h264.ltrBits\(info.ltrBits).ltrTS\(info.ltrTimestamp == nil ? 0 : 1)"); if info.ltrBits != 0 || info.ltrTimestamp != nil { MediaTrace.first(30, "3.h264.ltr", "seq=\(header.sequenceNumber) ts=\(header.timestamp) ltrBits=\(info.ltrBits) ltrTS=\(info.ltrTimestamp.map(String.init) ?? "-") frameSeq=\(info.frameSequenceNumber.map(String.init) ?? "-") total=\(info.totalPacketsPerFrame.map(String.init) ?? "-")") } } else { MediaTrace.count("3.h264.noMediaControl") } // MEDIATRACE
             if appleMediaH264PacketStartsIDR(packet) {
                 if appleH264KeyframeOwed {
                     log.info("H.264 IDR arrived seq=\(header.sequenceNumber)")
@@ -7188,6 +7204,7 @@ public actor TransportSession {
             // a single released packet) is also detected.
             appleMediaLastVideoReleaseNanos = ingestClockNanos
         }
+        MediaTrace.order("8a.arrive", ssrc: header.ssrc, sequence: header.sequenceNumber) // MEDIATRACE
         let result = appleMediaRTPReorderBuffer.insert(
             packet: packet,
             ssrc: header.ssrc,
@@ -7198,6 +7215,7 @@ public actor TransportSession {
     }
 
     private func processAppleMediaReorderResult(_ result: AppleMediaRTPReorderBuffer.Result) {
+        MediaTrace.count("8a.jitterLateOrDup", by: result.duplicateOrLatePacketCount); MediaTrace.count("8a.jitterGaps", by: result.gaps.count); MediaTrace.count("8a.jitterGapPackets", by: result.gaps.reduce(0) { $0 + $1.missingPacketCount }) // MEDIATRACE
         for request in result.retransmissionRequests {
             guard let channel = appleMediaVideoSSRCChannels[request.ssrc] else { continue }
             Task { [weak self] in
@@ -7302,6 +7320,7 @@ public actor TransportSession {
             plaintext: app,
             protected: protected)
         do {
+            MediaTrace.count("4.tx.LTRAcknowledgement"); MediaTrace.first(8, "4.tx.LTRAcknowledgement", "len=\(protected.count)") // MEDIATRACE
             try await channel.send(protected)
             appleMediaLTRAcknowledgementsSinceDiagnostic += 1
         } catch {
@@ -7328,6 +7347,7 @@ public actor TransportSession {
             packet,
             senderSSRC: sender) else { return }
         dumpAppleMediaOutgoingRTCPIfRequested(plaintext: packet, protected: protected)
+        MediaTrace.count("4.tx.FrameLossFeedback"); MediaTrace.first(8, "4.tx.FrameLossFeedback", "len=\(protected.count)") // MEDIATRACE
         try? await channel.send(protected)
         log.warning("Sent media frame-loss feedback ssrc=0x\(String(mediaSSRC, radix: 16)) "
             + "frameSequence=\(feedback.frameSequenceNumber) "
@@ -7412,6 +7432,7 @@ public actor TransportSession {
             packet,
             senderSSRC: sender) else { return }
         dumpAppleMediaOutgoingRTCPIfRequested(plaintext: packet, protected: protected)
+        MediaTrace.count("4.tx.NACK"); MediaTrace.first(8, "4.tx.NACK", "len=\(protected.count)") // MEDIATRACE
         try? await channel.send(protected)
         log.debug("Requested RTP retransmission ssrc=0x\(String(mediaSSRC, radix: 16)) "
             + "missing=\(missingSequences.count) feedbackStream=\(route.streamIndex)")
@@ -7868,6 +7889,7 @@ public actor TransportSession {
             // own SRTCP packet on every candidate. Afterwards the authenticated
             // receive mapping selects one route and one channel.
             for channel in channels {
+                MediaTrace.count("4.tx.RCTLFeedback"); MediaTrace.first(8, "4.tx.RCTLFeedback", "len=\(protected.count)") // MEDIATRACE
                 try? await channel.send(protected)
             }
         }
@@ -7913,6 +7935,7 @@ public actor TransportSession {
         dumpAppleMediaOutgoingRTCPIfRequested(
             plaintext: compound,
             protected: protected)
+        MediaTrace.count("4.tx.AudioReceiverReport"); MediaTrace.first(8, "4.tx.AudioReceiverReport", "len=\(protected.count)") // MEDIATRACE
         try? await channel.send(protected)
     }
 
@@ -7925,6 +7948,7 @@ public actor TransportSession {
                   let protected = try? route.sendRTCPContext.protect(
                     rr,
                     senderSSRC: route.localSSRC) else { continue }
+            MediaTrace.count("4.tx.ReceiverReport"); MediaTrace.first(8, "4.tx.ReceiverReport", "len=\(protected.count)") // MEDIATRACE
             try? await channel.send(protected)
         }
     }
@@ -7951,6 +7975,7 @@ public actor TransportSession {
             dumpAppleMediaOutgoingRTCPIfRequested(
                 plaintext: compound,
                 protected: protected)
+            MediaTrace.count("4.tx.BootstrapReceiverReports"); MediaTrace.first(8, "4.tx.BootstrapReceiverReports", "len=\(protected.count)") // MEDIATRACE
             try? await channel.send(protected)
             log.debug(
                 "Sent Apple media dependent-tile bootstrap RR+SDES ssrc=0x"
