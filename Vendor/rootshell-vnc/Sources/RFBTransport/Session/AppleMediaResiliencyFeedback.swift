@@ -78,6 +78,52 @@ func appleMediaFullIntraRequestPacket(
     return packet
 }
 
+/// This function serializes an RTCP Picture Loss Indication (RFC 4585 6.3.1).
+///
+/// A Mac sending H.264 answers a PLI with an IDR within tens of milliseconds,
+/// and ignores a FIR. The Mac also drops a PLI that comes less than a second
+/// after its last keyframe, so the viewer repeats the PLI until an IDR arrives.
+func appleMediaPictureLossIndicationPacket(senderSSRC: UInt32, mediaSSRC: UInt32) -> Data {
+    var packet = Data(capacity: 12)
+    packet.append(0x81) // V=2, P=0, FMT=1
+    packet.append(0xce) // PT=206, payload-specific feedback
+    appendUInt16BE(2, to: &packet)
+    appendUInt32BE(senderSSRC, to: &packet)
+    appendUInt32BE(mediaSSRC, to: &packet)
+    return packet
+}
+
+/// This function reports whether a decrypted RTP packet of the Mac's H.264
+/// starts an IDR picture: a single IDR NAL unit, the first FU-A fragment of
+/// one, or a STAP-A that contains one.
+func appleMediaH264PacketStartsIDR(_ packet: Data) -> Bool {
+    let bytes = [UInt8](packet)
+    guard bytes.count > 12 else { return false }
+    var offset = 12 + Int(bytes[0] & 0x0f) * 4
+    if bytes[0] & 0x10 != 0 {
+        guard bytes.count >= offset + 4 else { return false }
+        offset += 4 + (Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])) * 4
+    }
+    guard offset < bytes.count else { return false }
+    switch bytes[offset] & 0x1f {
+    case 5:
+        return true
+    case 28:
+        guard offset + 1 < bytes.count else { return false }
+        return bytes[offset + 1] & 0x80 != 0 && bytes[offset + 1] & 0x1f == 5
+    case 24:
+        var at = offset + 1
+        while at + 2 < bytes.count {
+            let size = Int(bytes[at]) << 8 | Int(bytes[at + 1])
+            if bytes[at + 2] & 0x1f == 5 { return true }
+            at += 2 + size
+        }
+        return false
+    default:
+        return false
+    }
+}
+
 /// Serialize the native 16-byte RTCP APP acknowledgement emitted after an
 /// LTR-marked video access unit is accepted by the receiver.
 ///
