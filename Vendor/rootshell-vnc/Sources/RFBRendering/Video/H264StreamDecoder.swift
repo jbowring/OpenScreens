@@ -330,14 +330,14 @@ final class H264StreamDecoder: @unchecked Sendable {
                 log.info("H.264 decode failed; waiting for a keyframe")
             }
             awaitingKeyframe = true
-            requestKeyframe(ssrc: packet.ssrc)
+            requestKeyframe(ssrc: packet.ssrc, newLoss: true)
         } else if output.lostPackets {
             // The depacketizer drops the damaged picture. Decoding goes on
             // with the pictures after it: they show stale content where the
             // lost picture changed the screen, until the keyframe requested
             // here replaces it. Waiting for that keyframe instead would
             // freeze the picture for a second or more.
-            requestKeyframe(ssrc: packet.ssrc)
+            requestKeyframe(ssrc: packet.ssrc, newLoss: true)
         } else if awaitingKeyframe, formatDescription != nil {
             // The request is repeated while no keyframe has come.
             requestKeyframe(ssrc: packet.ssrc)
@@ -368,11 +368,15 @@ final class H264StreamDecoder: @unchecked Sendable {
         return decodedCount
     }
 
-    /// This method reports a loss to the sender at most once a second, the
-    /// same rate used by the HEVC path.
-    private func requestKeyframe(ssrc: UInt32) {
+    /// This method asks the sender for a keyframe. A new loss is always
+    /// reported, also within a second of the last request: a loss right
+    /// after a keyframe needs another keyframe, and the transport repeats
+    /// the request until one arrives. A repeat while the decoder waits for
+    /// a keyframe goes out at most once a second.
+    private func requestKeyframe(ssrc: UInt32, newLoss: Bool = false) {
         let now = DispatchTime.now().uptimeNanoseconds
-        guard now &- lastKeyframeRequestNanos >= 1_000_000_000 || lastKeyframeRequestNanos == 0 else {
+        guard newLoss || now &- lastKeyframeRequestNanos >= 1_000_000_000
+                || lastKeyframeRequestNanos == 0 else {
             return
         }
         lastKeyframeRequestNanos = now
