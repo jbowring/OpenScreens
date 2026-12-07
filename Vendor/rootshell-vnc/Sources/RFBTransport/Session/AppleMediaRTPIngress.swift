@@ -548,9 +548,46 @@ struct AppleMediaRTPReorderBuffer {
             return result
         }
 
-        result.preorderedPackets = packets + compoundGapHeldPackets
+        result.preorderedPackets = Self.releaseOrder(
+            released: packets,
+            held: compoundGapHeldPackets)
         compoundGapHeldPackets.removeAll(keepingCapacity: true)
         return result
+    }
+
+    /// This function orders the packets released when a hole closes. The
+    /// newly released packets go before the held packets of sibling streams,
+    /// so a repaired band unblocks first. Within one SSRC, the held packets
+    /// came earlier in sequence and go first: a single-stream H.264 picture
+    /// otherwise reaches the depacketizer out of order after every hole.
+    static func releaseOrder(released: [Data], held: [Data]) -> [Data] {
+        guard !held.isEmpty else { return released }
+        var heldBySSRC: [UInt32: [Data]] = [:]
+        var heldSSRCOrder: [UInt32] = []
+        for packet in held {
+            let ssrc = rtpSSRC(packet) ?? 0
+            if heldBySSRC[ssrc] == nil { heldSSRCOrder.append(ssrc) }
+            heldBySSRC[ssrc, default: []].append(packet)
+        }
+        var ordered: [Data] = []
+        ordered.reserveCapacity(released.count + held.count)
+        for packet in released {
+            if let ssrc = rtpSSRC(packet), let earlier = heldBySSRC.removeValue(forKey: ssrc) {
+                ordered.append(contentsOf: earlier)
+            }
+            ordered.append(packet)
+        }
+        for ssrc in heldSSRCOrder {
+            if let remaining = heldBySSRC[ssrc] { ordered.append(contentsOf: remaining) }
+        }
+        return ordered
+    }
+
+    private static func rtpSSRC(_ packet: Data) -> UInt32? {
+        guard packet.count >= 12 else { return nil }
+        let base = packet.startIndex
+        return UInt32(packet[base + 8]) << 24 | UInt32(packet[base + 9]) << 16
+            | UInt32(packet[base + 10]) << 8 | UInt32(packet[base + 11])
     }
 
     private struct RTPFrameBoundary {
