@@ -133,6 +133,12 @@ public final class VideoStreamManager: @unchecked Sendable {
 
     private let lock = NSLock()
     private var decoder: HEVCDecoder?
+    /// The decoder for a Mac that sends H.264 (RTP payload type 123) in
+    /// place of HEVC. The decoder is made when the first such packet arrives.
+    private var h264Decoder: H264StreamDecoder?
+    /// Decoders of earlier generations, waiting to be shut down on the media
+    /// queue before the next decoder is created.
+    private var retiredH264Decoders: [H264StreamDecoder] = []
     private var demuxer: RTPDemuxer
     private var frameCallback: TimedFrameCallback?
     /// The RTP timestamp of each frame given to the decoder and not yet out
@@ -435,6 +441,14 @@ public final class VideoStreamManager: @unchecked Sendable {
         donReorderBuffer = CompoundHEVCDONReorderBuffer(
             expectedSourceCount: self.numberOfTiles)
         sequentialAccessUnitAssembler.reset()
+        // A new generation is a new H.264 stream with its own SSRC and
+        // sequence numbers, so the H.264 decoder starts again too. The old
+        // decoder is shut down on the media queue just before the new one
+        // is created. While the old session lives it keeps the hardware
+        // decoder, and VideoToolbox gives the new session a software decoder
+        // instead, which cannot keep up with a Retina-sized screen.
+        if let h264Decoder { retiredH264Decoders.append(h264Decoder) }
+        h264Decoder = nil
         lock.unlock()
 
         retireDecoders([retiredDecoder].compactMap { $0 })
@@ -463,6 +477,9 @@ public final class VideoStreamManager: @unchecked Sendable {
 
         do {
             let packet = try demuxerRef.parsePacket(data)
+            if packet.payloadType == 123 {
+                return feedH264(packet, byteCount: data.count)
+            }
             // Only the video payload type is HEVC; audio (101) must not reach
             // the decoder.
             guard packet.payloadType == 100 else {
@@ -617,6 +634,40 @@ public final class VideoStreamManager: @unchecked Sendable {
                 byteCount: data.count, isActive: true,
                 errorDescription: error.localizedDescription)
         }
+    }
+
+    /// This method decodes a packet of the Mac's H.264, which goes to a
+    /// decoder separate from the HEVC path.
+    private func feedH264(_ packet: RTPDemuxer.RTPPacket, byteCount: Int) -> VideoStreamFeedResult {
+        lock.lock()
+        let h264: H264StreamDecoder?
+        if let existing = h264Decoder {
+            h264 = existing
+        } else if let callback = frameCallback {
+            let retired = retiredH264Decoders
+            retiredH264Decoders.removeAll()
+            lock.unlock()
+            for decoder in retired { decoder.invalidate() }
+            lock.lock()
+            let created = H264StreamDecoder(
+                frameCallback: callback,
+                onLoss: { [weak self] ssrc in self?.onLossDetected?(ssrc) },
+                onGeometry: { [weak self] width, height in
+                    self?.acceptCodedDimensions(width: width, height: height)
+                })
+            h264Decoder = created
+            h264 = created
+            log.info("Receiving the Mac's H.264 stream")
+        } else {
+            h264 = nil
+        }
+        lock.unlock()
+
+        let decodedCount = h264?.feed(packet) ?? 0
+        return VideoStreamFeedResult(
+            byteCount: byteCount, isActive: true,
+            sequenceNumber: packet.sequenceNumber, payloadType: packet.payloadType,
+            timestamp: packet.timestamp, decodedNALUnitCount: decodedCount)
     }
 
     /// Track per-SSRC video sequence numbers; on a gap, mark the stream
@@ -945,6 +996,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         streamGeneration &+= 1
         let retiredDecoders = [decoder].compactMap { $0 }
         decoder = nil
+        h264Decoder = nil
         decodedFrameOrderer = nil
         timestampsByOrdinal.removeAll()
         demuxer.reset()

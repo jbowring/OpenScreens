@@ -720,6 +720,10 @@ public actor TransportSession {
         AppleMediaLTRFrameCompletionTracker()
     private var appleMediaLTRAcknowledgementsSinceDiagnostic = 0
     private var appleLastKeyframeRequestNanos: UInt64 = 0
+    /// Whether an H.264 IDR is still owed after a PLI. The PLI is repeated every
+    /// 500 ms until an IDR packet arrives.
+    private var appleH264KeyframeOwed = false
+    private var appleH264KeyframeTask: Task<Void, Never>?
     /// Most recent native frame-loss report for each source. This lets the
     /// decoder confirm that its gated source corresponds to observed RTP loss.
     private var appleMediaLastFrameLossFeedback: [UInt32: AppleMediaFrameLossFeedback] = [:]
@@ -6141,6 +6145,10 @@ public actor TransportSession {
         pixelWidth: Int,
         pixelHeight: Int
     ) -> Int {
+        // The H.264 stream is decoded as one picture of the whole display.
+        if AppleMediaVideoCodec.preferred == .h264 {
+            return 1
+        }
         if let override = appleMediaTilesPerFrameOverride,
            (1...4).contains(override) {
             return Int(override)
@@ -6544,6 +6552,9 @@ public actor TransportSession {
     }
 
     private func stopAppleMediaUDP() async {
+        appleH264KeyframeTask?.cancel()
+        appleH264KeyframeTask = nil
+        appleH264KeyframeOwed = false
         appleMediaRTPReorderFlushTask?.cancel()
         appleMediaRTPReorderFlushTask = nil
         appleMediaRTPReorderScheduledDeadlineNanos = nil
@@ -6719,10 +6730,13 @@ public actor TransportSession {
         guard let route = appleMediaFeedbackRoute(forRemoteSSRC: mediaSSRC) else { return }
         let sender = route.localSSRC
         appleMediaFIRSeq &+= 1
-        let packet = appleMediaFullIntraRequestPacket(
-            senderSSRC: sender,
-            mediaSSRC: mediaSSRC,
-            sequenceNumber: appleMediaFIRSeq)
+        // A Mac sending H.264 answers a PLI and ignores a FIR.
+        let packet = AppleMediaVideoCodec.preferred == .h264
+            ? appleMediaPictureLossIndicationPacket(senderSSRC: sender, mediaSSRC: mediaSSRC)
+            : appleMediaFullIntraRequestPacket(
+                senderSSRC: sender,
+                mediaSSRC: mediaSSRC,
+                sequenceNumber: appleMediaFIRSeq)
 
         guard let protected = try? route.sendRTCPContext.protect(
             packet,
@@ -6971,7 +6985,9 @@ public actor TransportSession {
         from channel: PosixUDPChannel
     ) {
         guard let header = parseAppleMediaRTPHeader(packet) else { return }
-        guard header.payloadType == 100 else {
+        // Video is payload type 100 (HEVC) or 123 (H.264, when the viewer's
+        // offer lists only H.264).
+        guard header.payloadType == 100 || header.payloadType == 123 else {
             // The only non-video RTP source in this profile is remote audio.
             // Native acknowledges it with a one-source RR+empty-CNAME SDES
             // compound packet every second; without that heartbeat the sender
@@ -7006,6 +7022,16 @@ public actor TransportSession {
         appleMediaVideoSSRCChannels[header.ssrc] = channel
         if isNew {
             log.info("First video RTP for ssrc=0x\(String(header.ssrc, radix: 16))")
+        }
+        if header.payloadType == 123 {
+            if appleMediaH264PacketStartsIDR(packet) {
+                if appleH264KeyframeOwed {
+                    log.info("H.264 IDR arrived seq=\(header.sequenceNumber)")
+                }
+                appleH264KeyframeOwed = false
+            } else if isNew {
+                requestAppleH264Keyframe()
+            }
         }
         let requiredInitialSources = activeAppleMediaTilesPerFrame
             * appleMediaDisplayCount
@@ -7384,6 +7410,10 @@ public actor TransportSession {
     /// FIR to it leaves the shared decoder chain poisoned indefinitely.
     /// A light 150 ms floor guards against concurrent recovery triggers.
     public func requestVideoKeyframe(ssrc requestedSSRC: UInt32? = nil) async {
+        if AppleMediaVideoCodec.preferred == .h264 {
+            requestAppleH264Keyframe()
+            return
+        }
         guard let (ssrc, channel) = appleMediaCompoundBaseVideoSource() else { return }
         if let requestedSSRC, requestedSSRC != ssrc {
             log.debug(
@@ -7395,6 +7425,35 @@ public actor TransportSession {
         guard now &- appleLastKeyframeRequestNanos > 150_000_000 else { return }
         appleLastKeyframeRequestNanos = now
         await sendAppleMediaKeyframeRequest(mediaSSRC: ssrc, on: channel)
+    }
+
+    /// This method asks the Mac for an H.264 IDR with a PLI, and repeats the
+    /// PLI every 500 ms until an IDR packet arrives. The Mac sends no picture
+    /// of its H.264 stream before the first PLI, and drops a PLI that comes
+    /// within a second of its last keyframe.
+    private func requestAppleH264Keyframe() {
+        appleH264KeyframeOwed = true
+        guard appleH264KeyframeTask == nil else { return }
+        appleH264KeyframeTask = Task { [weak self] in
+            var attempts = 0
+            while let self, await self.appleH264KeyframeOwed, attempts < 40, !Task.isCancelled {
+                attempts += 1
+                await self.sendAppleH264PictureLossIndication(attempt: attempts)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            await self?.finishAppleH264KeyframeTask()
+        }
+    }
+
+    private func sendAppleH264PictureLossIndication(attempt: Int) async {
+        guard let (ssrc, channel) = appleMediaCompoundBaseVideoSource() else { return }
+        appleLastKeyframeRequestNanos = DispatchTime.now().uptimeNanoseconds
+        log.info("Requesting H.264 IDR with PLI attempt=\(attempt) ssrc=0x\(String(ssrc, radix: 16))")
+        await sendAppleMediaKeyframeRequest(mediaSSRC: ssrc, on: channel)
+    }
+
+    private func finishAppleH264KeyframeTask() {
+        appleH264KeyframeTask = nil
     }
 
     /// Send a keyframe request at most once per second so bursty loss doesn't

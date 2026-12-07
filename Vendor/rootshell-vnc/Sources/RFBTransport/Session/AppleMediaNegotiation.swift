@@ -156,6 +156,35 @@ func appleMediaReceiverFlags(
     return flags
 }
 
+/// This enum names the codec a viewer asks a High Performance Mac for.
+///
+/// A Mac sends HEVC when the offer lists both HEVC and H.264, and sends H.264
+/// when the offer lists H.264 alone. The Mac's HEVC is 4:4:4, which an Intel
+/// Mac cannot decode in hardware, so an Intel Mac asks for H.264 by default.
+/// `ROOTSHELL_VNC_APPLE_VIDEO_CODEC` set to `h264` or `hevc` overrides the
+/// default. The user default `RootshellAppleVideoCodec` does the same for an
+/// app opened from the Finder, which gets no environment variables:
+///   defaults write <bundle id> RootshellAppleVideoCodec hevc
+public enum AppleMediaVideoCodec: Sendable, Equatable {
+    case hevc
+    case h264
+
+    public static var preferred: AppleMediaVideoCodec {
+        let setting = ProcessInfo.processInfo.environment["ROOTSHELL_VNC_APPLE_VIDEO_CODEC"]
+            ?? UserDefaults.standard.string(forKey: "RootshellAppleVideoCodec")
+        switch setting?.lowercased() {
+        case "h264": return .h264
+        case "hevc": return .hevc
+        default:
+            #if arch(x86_64)
+            return .h264
+            #else
+            return .hevc
+            #endif
+        }
+    }
+}
+
 /// Selects Apple's native compound screen-video profile.
 public enum AppleMediaVideoMode {
     public static var usesTiledHEVC: Bool { true }
@@ -406,7 +435,9 @@ struct AppleMediaNegotiationProfile: Sendable {
         screen.varint(field: 1, UInt64(ssrc)) // rtpSSRC
         screen.bool(field: 2, false)          // allowRTCPFB
         screen.message(field: 3, primaryScreenPayload())
-        screen.message(field: 3, secondaryScreenPayload())
+        if AppleMediaVideoCodec.preferred == .hevc {
+            screen.message(field: 3, secondaryScreenPayload())
+        }
         screen.varint(
             field: 6,
             tilesPerFrame)  // tilesPerFrame
