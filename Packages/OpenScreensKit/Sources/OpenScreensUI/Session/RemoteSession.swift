@@ -21,6 +21,11 @@ import SystemConfiguration
 @Observable
 public final class RemoteSession: Identifiable {
 
+    /// Whether the toolbar is shown in full screen although the full-screen
+    /// toolbar setting hides it. Show Toolbar sets it; leaving full screen
+    /// clears it.
+    public var revealsFullScreenToolbar = false
+
     public enum Phase: Equatable {
         case idle
         case connecting
