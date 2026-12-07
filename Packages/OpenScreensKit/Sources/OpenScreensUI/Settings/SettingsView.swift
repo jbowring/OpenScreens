@@ -131,6 +131,16 @@ struct GeneralSettingsPane: View {
                 Toggle("Keep This Device Awake While Connected", isOn: $settings.keepsDisplayAwake)
                 Toggle("Ask Before Disconnecting", isOn: $settings.confirmsDisconnect)
                 Toggle("Show Connection Statistics", isOn: $settings.showsStatisticsOverlay)
+                #if os(macOS)
+                Picker(selection: $settings.fullScreenToolbar) {
+                    ForEach(FullScreenToolbarMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                } label: {
+                    Text("Toolbar in Full Screen")
+                    Text("Hidden, the top of the screen shows the remote Mac's menu bar. Press ⌃⌥⌘T to show the toolbar.")
+                }
+                #endif
                 #if os(iOS)
                 Toggle("Haptic Feedback", isOn: $settings.hapticFeedback)
                 #endif

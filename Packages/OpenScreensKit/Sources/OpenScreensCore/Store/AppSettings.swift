@@ -48,6 +48,12 @@ public final class AppSettings {
         didSet { defaults.set(confirmsDisconnect, forKey: Key.confirmsDisconnect) }
     }
 
+    /// What a Mac session window does with its toolbar and the menu bar in
+    /// full screen.
+    public var fullScreenToolbar: FullScreenToolbarMode {
+        didSet { defaults.set(fullScreenToolbar.rawValue, forKey: Key.fullScreenToolbar) }
+    }
+
     public var hapticFeedback: Bool {
         didSet { defaults.set(hapticFeedback, forKey: Key.haptics) }
     }
@@ -134,6 +140,8 @@ public final class AppSettings {
         showsStatisticsOverlay = defaults.bool(forKey: Key.showsStatistics)
         keepsDisplayAwake = defaults.object(forKey: Key.keepsAwake) as? Bool ?? true
         confirmsDisconnect = defaults.bool(forKey: Key.confirmsDisconnect)
+        fullScreenToolbar = FullScreenToolbarMode(
+            rawValue: defaults.string(forKey: Key.fullScreenToolbar) ?? "") ?? .onHover
         hapticFeedback = defaults.object(forKey: Key.haptics) as? Bool ?? true
         showsMenuBarItem = defaults.bool(forKey: Key.menuBarItem)
         sessionControlsEdge = SessionControlsEdge(rawValue: defaults.string(forKey: Key.controlsEdge) ?? "") ?? .top
@@ -164,6 +172,7 @@ public final class AppSettings {
         showsStatisticsOverlay = fresh.showsStatisticsOverlay
         keepsDisplayAwake = fresh.keepsDisplayAwake
         confirmsDisconnect = fresh.confirmsDisconnect
+        fullScreenToolbar = fresh.fullScreenToolbar
         hapticFeedback = fresh.hapticFeedback
         showsMenuBarItem = fresh.showsMenuBarItem
         sessionControlsEdge = fresh.sessionControlsEdge
@@ -194,6 +203,7 @@ public final class AppSettings {
         static let showsStatistics = "showsStatisticsOverlay"
         static let keepsAwake = "keepsDisplayAwake"
         static let confirmsDisconnect = "confirmsDisconnect"
+        static let fullScreenToolbar = "fullScreenToolbar"
         static let haptics = "hapticFeedback"
         static let menuBarItem = "showsMenuBarItem"
         static let controlsEdge = "sessionControlsEdge"
@@ -215,7 +225,31 @@ public final class AppSettings {
             showsStatistics, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
             customShortcuts, requiresAuthentication, syncsWithICloud, tailscaleEnabled,
             tailnet, hidesOfflineTailscale, menuBarItem, controlsEdge, keepsControlsVisible,
+            fullScreenToolbar,
         ]
+    }
+}
+
+/// What a Mac session window does with its toolbar and the menu bar in full
+/// screen.
+public enum FullScreenToolbarMode: String, CaseIterable, Identifiable, Sendable {
+    /// The toolbar stays across the top of the screen.
+    case alwaysShown
+    /// The toolbar and the menu bar slide down when the pointer reaches the
+    /// top edge.
+    case onHover
+    /// The toolbar and the menu bar stay hidden, so the top edge belongs to
+    /// the remote Mac and its own menu bar. Show Toolbar brings them back.
+    case hidden
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .alwaysShown: String(localized: "Always Show")
+        case .onHover: String(localized: "Show at the Top Edge")
+        case .hidden: String(localized: "Hide, for the Remote Mac's Menu Bar")
+        }
     }
 }
 

@@ -86,6 +86,21 @@ struct SessionCommands: Commands {
                 .disabled(live == nil)
             }
             Section {
+                Button(session?.revealsFullScreenToolbar == true
+                    ? "Hide Toolbar in Full Screen" : "Show Toolbar in Full Screen") {
+                    session?.revealsFullScreenToolbar.toggle()
+                }
+                .keyboardShortcut("t", modifiers: Self.local)
+                .disabled(session == nil || model.settings.fullScreenToolbar != .hidden)
+                // ⌃⌘F goes to the remote Mac while system shortcuts are
+                // captured, so full screen has a shortcut of its own too.
+                Button("Toggle Full Screen") {
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                }
+                .keyboardShortcut(.return, modifiers: Self.local)
+                .disabled(session == nil)
+            }
+            Section {
                 Toggle("Show Statistics", isOn: Binding(
                     get: { model.settings.showsStatisticsOverlay },
                     set: { model.settings.showsStatisticsOverlay = $0 }))
