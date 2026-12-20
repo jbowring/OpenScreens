@@ -478,6 +478,14 @@ final class H264StreamDecoder: @unchecked Sendable {
             hardwareUnavailableSinceNanos = nil
             return
         }
+        if let (hardware, reduced, count) = makeSessionWithFewerReferenceFrames() {
+            session = hardware
+            formatDescription = reduced
+            usingSoftwareDecoder = false
+            hardwareUnavailableSinceNanos = nil
+            log.info("H.264 hardware decoder accepts the stream with \(count) reference frames declared")
+            return
+        }
         let since = hardwareUnavailableSinceNanos ?? now
         hardwareUnavailableSinceNanos = since
         guard now &- since >= Self.hardwareWaitNanos else {
@@ -489,6 +497,124 @@ final class H264StreamDecoder: @unchecked Sendable {
         usingSoftwareDecoder = session != nil
         lastHardwareRetryNanos = now
         hardwareUnavailableSinceNanos = nil
+    }
+
+    /// This method retries the hardware decoder with fewer reference frames
+    /// declared. A Mac's encoder declares 12 at a Retina size. An Intel
+    /// Mac's decoder takes at most 10 at any size, and refuses more as if it
+    /// were busy. The encoder keeps
+    /// far fewer pictures in use, so a smaller declared count decodes the
+    /// same pictures. The method returns the session, the format to decode
+    /// with, and the count declared, or nil.
+    private func makeSessionWithFewerReferenceFrames()
+        -> (VTDecompressionSession, CMVideoFormatDescription, Int)? {
+        guard let sps = currentSPS, let pps = currentPPS,
+              let declared = Self.referenceFrameCount(sps: sps), declared > 1 else { return nil }
+        for count in stride(from: declared - 1, through: 1, by: -1) {
+            guard let reduced = Self.sps(sps, declaringReferenceFrames: count),
+                  let format = Self.makeFormat(sps: reduced, pps: pps),
+                  let hardware = makeSession(format: format, requireHardware: true) else { continue }
+            return (hardware, format, count)
+        }
+        return nil
+    }
+
+    static func makeFormat(sps: Data, pps: Data) -> CMVideoFormatDescription? {
+        var format: CMFormatDescription?
+        let status = sps.withUnsafeBytes { spsBuffer in
+            pps.withUnsafeBytes { ppsBuffer in
+                let pointers = [
+                    spsBuffer.bindMemory(to: UInt8.self).baseAddress!,
+                    ppsBuffer.bindMemory(to: UInt8.self).baseAddress!,
+                ]
+                return CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                    allocator: kCFAllocatorDefault,
+                    parameterSetCount: 2,
+                    parameterSetPointers: pointers,
+                    parameterSetSizes: [sps.count, pps.count],
+                    nalUnitHeaderLength: 4,
+                    formatDescriptionOut: &format)
+            }
+        }
+        return status == noErr ? format : nil
+    }
+
+    /// This function returns the max_num_ref_frames of a sequence parameter
+    /// set, or nil if the set is one this parser does not read.
+    static func referenceFrameCount(sps: Data) -> Int? {
+        guard let (bits, offset) = referenceFrameField(sps: sps) else { return nil }
+        var reader = BitString(bits: bits, position: offset)
+        return reader.readUE()
+    }
+
+    /// This function returns `sps` with max_num_ref_frames set to `count`.
+    static func sps(_ sps: Data, declaringReferenceFrames count: Int) -> Data? {
+        guard count >= 0, let (bits, offset) = referenceFrameField(sps: sps) else { return nil }
+        var reader = BitString(bits: bits, position: offset)
+        guard reader.readUE() != nil else { return nil }
+        var rest = Array(bits[reader.position...])
+        // The trailing stop bit and the zero padding are rebuilt after the change.
+        while rest.last == false { rest.removeLast() }
+        guard rest.last == true else { return nil }
+        rest.removeLast()
+        var out = Array(bits[..<offset]) + BitString.ue(count) + rest + [true]
+        while out.count % 8 != 0 { out.append(false) }
+        var bytes = [UInt8](repeating: 0, count: out.count / 8)
+        for (index, bit) in out.enumerated() where bit {
+            bytes[index / 8] |= 0x80 >> UInt8(index % 8)
+        }
+        return Data(addingEmulationPrevention(bytes))
+    }
+
+    /// This function returns the bits of `sps`, emulation prevention bytes
+    /// removed, and where max_num_ref_frames starts in them.
+    private static func referenceFrameField(sps: Data) -> ([Bool], Int)? {
+        let bytes = removingEmulationPrevention([UInt8](sps))
+        guard bytes.count >= 5 else { return nil }
+        var bits: [Bool] = []
+        bits.reserveCapacity(bytes.count * 8)
+        for byte in bytes { for shift in (0..<8).reversed() { bits.append(byte >> UInt8(shift) & 1 == 1) } }
+        // The NAL header, profile_idc, the constraint flags and level_idc.
+        var reader = BitString(bits: bits, position: 32)
+        let profile = bytes[1]
+        guard reader.readUE() != nil else { return nil }
+        if [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(profile) {
+            guard let chroma = reader.readUE() else { return nil }
+            if chroma == 3 { guard reader.readBit() != nil else { return nil } }
+            guard reader.readUE() != nil, reader.readUE() != nil,
+                  reader.readBit() != nil, let scaling = reader.readBit(), !scaling else { return nil }
+        }
+        guard reader.readUE() != nil, let orderType = reader.readUE() else { return nil }
+        if orderType == 0 {
+            guard reader.readUE() != nil else { return nil }
+        } else if orderType == 1 {
+            guard reader.readBit() != nil, reader.readUE() != nil, reader.readUE() != nil,
+                  let cycle = reader.readUE(), cycle < 256 else { return nil }
+            for _ in 0..<cycle { guard reader.readUE() != nil else { return nil } }
+        }
+        return (bits, reader.position)
+    }
+
+    private static func removingEmulationPrevention(_ bytes: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = []
+        var zeros = 0
+        for byte in bytes {
+            if zeros >= 2, byte == 3 { zeros = 0; continue }
+            out.append(byte)
+            zeros = byte == 0 ? zeros + 1 : 0
+        }
+        return out
+    }
+
+    private static func addingEmulationPrevention(_ bytes: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = []
+        var zeros = 0
+        for byte in bytes {
+            if zeros >= 2, byte <= 3 { out.append(3); zeros = 0 }
+            out.append(byte)
+            zeros = byte == 0 ? zeros + 1 : 0
+        }
+        return out
     }
 
     private func makeSession(format: CMVideoFormatDescription, requireHardware: Bool) -> VTDecompressionSession? {
@@ -513,6 +639,8 @@ final class H264StreamDecoder: @unchecked Sendable {
             decompressionSessionOut: &newSession)
         guard status == noErr, let newSession else {
             if !requireHardware { log.warning("Failed to create the H.264 decoder: \(status)") }
+            let size = CMVideoFormatDescriptionGetDimensions(format) // MEDIATRACE
+            MediaTrace.log("h264 hardware decoder refused status=\(status) size=\(size.width)x\(size.height) sps=\(currentSPS.map { MediaTrace.hex($0, limit: 64) } ?? "-") pps=\(currentPPS.map { MediaTrace.hex($0, limit: 64) } ?? "-")") // MEDIATRACE
             return nil
         }
         VTSessionSetProperty(newSession, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
@@ -645,5 +773,40 @@ struct ExpGolombReader {
             value = value << 1 | bit
         }
         return (1 << UInt32(zeros)) - 1 + value
+    }
+}
+
+/// This struct reads Exp-Golomb codes from a string of bits.
+struct BitString {
+    let bits: [Bool]
+    var position: Int
+
+    mutating func readBit() -> Bool? {
+        guard position < bits.count else { return nil }
+        defer { position += 1 }
+        return bits[position]
+    }
+
+    mutating func readUE() -> Int? {
+        var zeros = 0
+        while true {
+            guard let bit = readBit() else { return nil }
+            if bit { break }
+            zeros += 1
+            if zeros > 31 { return nil }
+        }
+        var value = 0
+        for _ in 0..<zeros {
+            guard let bit = readBit() else { return nil }
+            value = value << 1 | (bit ? 1 : 0)
+        }
+        return (1 << zeros) - 1 + value
+    }
+
+    static func ue(_ value: Int) -> [Bool] {
+        let coded = value + 1
+        let width = Int.bitWidth - coded.leadingZeroBitCount
+        return [Bool](repeating: false, count: width - 1)
+            + (0..<width).reversed().map { coded >> $0 & 1 == 1 }
     }
 }

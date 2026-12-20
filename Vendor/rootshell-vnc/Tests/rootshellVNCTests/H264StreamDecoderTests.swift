@@ -23,6 +23,33 @@ final class H264StreamDecoderTests: XCTestCase {
             inSampleDescription: Data("\u{92}\u{e6}\u{c0}\u{a3} no record".utf8)))
     }
 
+    /// The sequence parameter set a Mac mini on macOS 27.2.1 sent for a
+    /// 2560 x 1504 virtual display. It declares 12 reference frames, and an
+    /// Intel Mac's hardware decoder refuses more than 10.
+    private static let retinaSPS = hex("27640033ac13143402800bda6e181a0204")
+
+    func testReadsTheDeclaredReferenceFrames() {
+        XCTAssertEqual(H264StreamDecoder.referenceFrameCount(sps: Self.retinaSPS), 12)
+        XCTAssertNotNil(H264StreamDecoder.referenceFrameCount(sps: Self.stripSPS))
+    }
+
+    func testRewritesOnlyTheDeclaredReferenceFrames() throws {
+        let ten = try XCTUnwrap(H264StreamDecoder.sps(Self.retinaSPS, declaringReferenceFrames: 10))
+        XCTAssertEqual(ten, Self.hex("27640033ac13142c02800bda6e181a0204"))
+        let three = try XCTUnwrap(H264StreamDecoder.sps(Self.retinaSPS, declaringReferenceFrames: 3))
+        XCTAssertEqual(three, Self.hex("27640033ac1314400a002f69b860680810"))
+        XCTAssertEqual(H264StreamDecoder.referenceFrameCount(sps: three), 3)
+
+        let original = try XCTUnwrap(H264StreamDecoder.makeFormat(sps: Self.retinaSPS, pps: Self.pps))
+        let reduced = try XCTUnwrap(H264StreamDecoder.makeFormat(sps: ten, pps: Self.pps))
+        let size = CMVideoFormatDescriptionGetDimensions(original)
+        XCTAssertEqual(size.width, 2560)
+        XCTAssertEqual(size.height, 1504)
+        let reducedSize = CMVideoFormatDescriptionGetDimensions(reduced)
+        XCTAssertEqual(reducedSize.width, size.width)
+        XCTAssertEqual(reducedSize.height, size.height)
+    }
+
     func testFormatDescriptionUsesTheCroppedDisplaySize() throws {
         let format = try Self.formatDescription(sps: Self.wholeSPS, pps: Self.pps)
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
