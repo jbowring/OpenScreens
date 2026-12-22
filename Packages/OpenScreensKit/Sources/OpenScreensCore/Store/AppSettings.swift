@@ -54,6 +54,26 @@ public final class AppSettings {
         didSet { defaults.set(alwaysShowsToolbarInFullScreen, forKey: Key.alwaysShowsToolbarInFullScreen) }
     }
 
+    /// Keep the toolbar and the menu bar hidden in full screen, also when the
+    /// pointer goes to the top of the screen, so the top edge belongs to the
+    /// remote Mac and its own menu bar.
+    public var hidesToolbarInFullScreen: Bool {
+        didSet { defaults.set(hidesToolbarInFullScreen, forKey: Key.hidesToolbarInFullScreen) }
+    }
+
+    /// What a Mac session window does with its toolbar and the menu bar in
+    /// full screen. This is one choice made of the two settings above.
+    public var fullScreenToolbar: FullScreenToolbarMode {
+        get {
+            if hidesToolbarInFullScreen { return .hidden }
+            return alwaysShowsToolbarInFullScreen ? .alwaysShown : .onHover
+        }
+        set {
+            hidesToolbarInFullScreen = newValue == .hidden
+            alwaysShowsToolbarInFullScreen = newValue == .alwaysShown
+        }
+    }
+
     /// Open each new session as a tab in an existing session window on the Mac
     /// rather than in a window of its own.
     public var opensSessionsInTabs: Bool {
@@ -181,6 +201,7 @@ public final class AppSettings {
         savesSessionPreviews = defaults.object(forKey: Key.savesPreviews) as? Bool ?? true
         showsStatisticsOverlay = defaults.bool(forKey: Key.showsStatistics)
         alwaysShowsToolbarInFullScreen = defaults.bool(forKey: Key.alwaysShowsToolbarInFullScreen)
+        hidesToolbarInFullScreen = defaults.bool(forKey: Key.hidesToolbarInFullScreen)
         opensSessionsInTabs = defaults.bool(forKey: Key.opensSessionsInTabs)
         keepsDisplayAwake = defaults.object(forKey: Key.keepsAwake) as? Bool ?? true
         confirmsDisconnect = defaults.bool(forKey: Key.confirmsDisconnect)
@@ -218,6 +239,7 @@ public final class AppSettings {
         savesSessionPreviews = fresh.savesSessionPreviews
         showsStatisticsOverlay = fresh.showsStatisticsOverlay
         alwaysShowsToolbarInFullScreen = fresh.alwaysShowsToolbarInFullScreen
+        hidesToolbarInFullScreen = fresh.hidesToolbarInFullScreen
         opensSessionsInTabs = fresh.opensSessionsInTabs
         keepsDisplayAwake = fresh.keepsDisplayAwake
         confirmsDisconnect = fresh.confirmsDisconnect
@@ -254,6 +276,7 @@ public final class AppSettings {
         static let savesPreviews = "savesSessionPreviews"
         static let showsStatistics = "showsStatisticsOverlay"
         static let alwaysShowsToolbarInFullScreen = "alwaysShowsToolbarInFullScreen"
+        static let hidesToolbarInFullScreen = "hidesToolbarInFullScreen"
         static let opensSessionsInTabs = "opensSessionsInTabs"
         static let keepsAwake = "keepsDisplayAwake"
         static let confirmsDisconnect = "confirmsDisconnect"
@@ -277,10 +300,33 @@ public final class AppSettings {
 
         static let all = [
             defaultConnection, libraryLayout, libraryCardSize, groupsLibraryByTag, librarySort, showsNearby, savesPreviews,
-            showsStatistics, alwaysShowsToolbarInFullScreen, opensSessionsInTabs, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
+            showsStatistics, alwaysShowsToolbarInFullScreen, hidesToolbarInFullScreen, opensSessionsInTabs, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
             customShortcuts, requiresAuthentication, syncsWithICloud, tailscaleEnabled,
             tailnet, hidesOfflineTailscale, mcpServerEnabled, mcpServerPort, menuBarItem, controlsEdge, keepsControlsVisible,
         ]
+    }
+}
+
+/// What a Mac session window does with its toolbar and the menu bar in full
+/// screen.
+public enum FullScreenToolbarMode: String, CaseIterable, Identifiable, Sendable {
+    /// The toolbar stays across the top of the screen.
+    case alwaysShown
+    /// The toolbar and the menu bar slide down when the pointer reaches the
+    /// top edge.
+    case onHover
+    /// The toolbar and the menu bar stay hidden, so the top edge belongs to
+    /// the remote Mac and its own menu bar. Show Toolbar brings them back.
+    case hidden
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .alwaysShown: String(localized: "Always Show")
+        case .onHover: String(localized: "Show at the Top Edge")
+        case .hidden: String(localized: "Hide, for the Remote Mac's Menu Bar")
+        }
     }
 }
 

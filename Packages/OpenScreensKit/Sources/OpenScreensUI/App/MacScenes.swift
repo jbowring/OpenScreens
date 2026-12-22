@@ -180,6 +180,7 @@ struct SessionWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     let sessionID: RemoteSession.ID?
+    @State private var isFullScreen = false
 
     var body: some View {
         if let session = model.sessions.session(sessionID) {
@@ -192,8 +193,16 @@ struct SessionWindow: View {
             // In full screen the remote screen gets all of it: the title and
             // toolbar come back with the menu bar when the pointer goes to
             // the top, unless they are to stay.
+            .toolbar(hidesTopEdge(for: session) ? .hidden : .automatic, for: .windowToolbar)
             .windowToolbarFullScreenVisibility(
-                model.settings.alwaysShowsToolbarInFullScreen ? .visible : .onHover)
+                model.settings.fullScreenToolbar == .alwaysShown || session.revealsFullScreenToolbar
+                    ? .visible : .onHover)
+            .background {
+                FullScreenTopEdge(hidesMenuBar: hidesTopEdge(for: session)) { fullScreen in
+                    isFullScreen = fullScreen
+                    if !fullScreen { session.revealsFullScreenToolbar = false }
+                }
+            }
             .focusedSceneValue(\.activeSession, session)
             .keepsDisplayAwake(session.isConnected && model.settings.keepsDisplayAwake)
             .frame(minWidth: 480, minHeight: 320)
@@ -212,6 +221,12 @@ struct SessionWindow: View {
                     dismissWindow(id: WindowID.session, value: sessionID)
                 }
         }
+    }
+
+    /// Whether the window gives the top edge of the screen to the remote Mac:
+    /// in full screen, with the toolbar setting at Hide, until Show Toolbar.
+    private func hidesTopEdge(for session: RemoteSession) -> Bool {
+        isFullScreen && model.settings.fullScreenToolbar == .hidden && !session.revealsFullScreenToolbar
     }
 
     private func subtitle(for session: RemoteSession) -> String {

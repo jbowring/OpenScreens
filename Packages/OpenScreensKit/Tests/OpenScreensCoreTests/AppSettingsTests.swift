@@ -36,6 +36,7 @@ private struct Preferences: Equatable {
     var savesSessionPreviews: Bool
     var showsStatisticsOverlay: Bool
     var alwaysShowsToolbarInFullScreen: Bool
+    var hidesToolbarInFullScreen: Bool
     var opensSessionsInTabs: Bool
     var keepsDisplayAwake: Bool
     var confirmsDisconnect: Bool
@@ -63,6 +64,7 @@ private struct Preferences: Equatable {
         savesSessionPreviews = settings.savesSessionPreviews
         showsStatisticsOverlay = settings.showsStatisticsOverlay
         alwaysShowsToolbarInFullScreen = settings.alwaysShowsToolbarInFullScreen
+        hidesToolbarInFullScreen = settings.hidesToolbarInFullScreen
         opensSessionsInTabs = settings.opensSessionsInTabs
         keepsDisplayAwake = settings.keepsDisplayAwake
         confirmsDisconnect = settings.confirmsDisconnect
@@ -103,6 +105,7 @@ struct AppSettingsTests {
         settings.savesSessionPreviews = false
         settings.showsStatisticsOverlay = true
         settings.alwaysShowsToolbarInFullScreen = true
+        settings.hidesToolbarInFullScreen = true
         settings.opensSessionsInTabs = true
         settings.keepsDisplayAwake = false
         settings.confirmsDisconnect = true
@@ -137,6 +140,7 @@ struct AppSettingsTests {
         #expect(!settings.showsStatisticsOverlay)
         // Full screen is the remote screen's, all of it, until asked otherwise.
         #expect(!settings.alwaysShowsToolbarInFullScreen)
+        #expect(!settings.hidesToolbarInFullScreen)
         #expect(!settings.opensSessionsInTabs)
         #expect(settings.keepsDisplayAwake)
         #expect(!settings.confirmsDisconnect)
@@ -154,6 +158,19 @@ struct AppSettingsTests {
         #expect(!settings.hidesOfflineTailscaleDevices)
         #expect(!settings.mcpServerEnabled)
         #expect(settings.mcpServerPort == AppSettings.defaultMCPServerPort)
+    }
+
+    @Test(arguments: FullScreenToolbarMode.allCases)
+    func theFullScreenToolbarModeSurvivesARelaunch(_ mode: FullScreenToolbarMode) throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.fullScreenToolbar == .onHover)
+        // Each mode is chosen after another one, which leaves nothing behind.
+        settings.fullScreenToolbar = mode == .hidden ? .alwaysShown : .hidden
+        settings.fullScreenToolbar = mode
+
+        #expect(AppSettings(defaults: scratch.defaults).fullScreenToolbar == mode)
+        #expect(settings.alwaysShowsToolbarInFullScreen == (mode == .alwaysShown))
     }
 
     @Test func everyPreferenceSurvivesARelaunch() throws {
@@ -174,6 +191,7 @@ struct AppSettingsTests {
         #expect(changed.savesSessionPreviews != untouched.savesSessionPreviews)
         #expect(changed.showsStatisticsOverlay != untouched.showsStatisticsOverlay)
         #expect(changed.alwaysShowsToolbarInFullScreen != untouched.alwaysShowsToolbarInFullScreen)
+        #expect(changed.hidesToolbarInFullScreen != untouched.hidesToolbarInFullScreen)
         #expect(changed.opensSessionsInTabs != untouched.opensSessionsInTabs)
         #expect(changed.keepsDisplayAwake != untouched.keepsDisplayAwake)
         #expect(changed.confirmsDisconnect != untouched.confirmsDisconnect)
@@ -312,6 +330,7 @@ struct AppSettingsTests {
         #expect(stored.object(forKey: "savesSessionPreviews") as? Bool == false)
         #expect(stored.object(forKey: "showsStatisticsOverlay") as? Bool == true)
         #expect(stored.object(forKey: "alwaysShowsToolbarInFullScreen") as? Bool == true)
+        #expect(stored.object(forKey: "hidesToolbarInFullScreen") as? Bool == true)
         #expect(stored.object(forKey: "opensSessionsInTabs") as? Bool == true)
         #expect(stored.object(forKey: "keepsDisplayAwake") as? Bool == false)
         #expect(stored.object(forKey: "confirmsDisconnect") as? Bool == true)
