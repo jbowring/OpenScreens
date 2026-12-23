@@ -426,7 +426,11 @@ public actor TCPConnection: RFBConnection {
         guard case .hostPort(let host, _) = endpoint else { return nil }
         switch host {
         case .ipv4(let address):
-            return address.debugDescription
+            // An address from a Bonjour name carries its interface, as in
+            // "10.2.0.185%en0". IPv4 has no zones, and getaddrinfo rejects
+            // the suffix, so only the address is returned.
+            let literal = address.debugDescription
+            return literal.split(separator: "%", maxSplits: 1).first.map(String.init) ?? literal
         case .ipv6(let address):
             let literal = address.debugDescription
             // Link-local IPv6 is unusable without its zone. Network.framework

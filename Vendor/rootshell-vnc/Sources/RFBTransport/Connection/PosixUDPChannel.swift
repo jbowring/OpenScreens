@@ -538,13 +538,23 @@ public actor PosixUDPChannel {
     /// accepted — or a hostname) to a socket address. A required family keeps
     /// DNS resolution aligned with TCP. Otherwise IPv4 is preferred when a host
     /// resolves to both families, with IPv6 used when it is the only family.
-    private static func resolveHost(
+    static func resolveHost(
         _ host: String,
         requiredFamily: PosixUDPAddressFamily? = nil
     ) -> sockaddr_storage? {
         var name = host
         if name.hasPrefix("["), name.hasSuffix("]") {
             name = String(name.dropFirst().dropLast())
+        }
+        // A peer found through Bonjour can carry its interface, as in
+        // "10.2.0.185%en0". getaddrinfo accepts a zone only on an IPv6
+        // address, so the zone is dropped from an IPv4 address.
+        if let percent = name.firstIndex(of: "%") {
+            let address = String(name[..<percent])
+            var ipv4 = in_addr()
+            if inet_pton(AF_INET, address, &ipv4) == 1 {
+                name = address
+            }
         }
         var hints = addrinfo()
         hints.ai_family = requiredFamily?.systemValue ?? AF_UNSPEC
