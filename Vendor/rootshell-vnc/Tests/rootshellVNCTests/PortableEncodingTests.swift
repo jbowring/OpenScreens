@@ -274,27 +274,34 @@ final class PortableEncodingTests: XCTestCase {
                 if runs.last?.0 == value { runs[runs.count - 1].1 += 1 } else { runs.append((value, 1)) }
             }
         }
+        let paletteBytes: [UInt8] = Array(palette.joined())
         switch tile {
-        case .raw: return [0] + pixels.joined()
+        case .raw: return [0] + Array(pixels.joined())
         case .solid: return [1] + pixels[0]
         case .twoColours, .fourColours, .sixteenColours:
             let bits = tile == .twoColours ? 1 : tile == .fourColours ? 2 : 4
             var packed: [UInt8] = []
             for y in 0..<height {
                 for start in stride(from: 0, to: width, by: 8 / bits) {
-                    packed.append((0..<8 / bits).reduce(UInt8(0)) { byte, place in
-                        start + place < width
-                            ? byte | UInt8(indices[y * width + start + place]) << UInt8(8 - bits * (place + 1)) : byte
-                    })
+                    var byte: UInt8 = 0
+                    for place in 0..<(8 / bits) where start + place < width {
+                        let index = UInt8(indices[y * width + start + place])
+                        byte |= index << UInt8(8 - bits * (place + 1))
+                    }
+                    packed.append(byte)
                 }
             }
-            return [UInt8(palette.count)] + palette.joined() + packed
+            return [UInt8(palette.count)] + paletteBytes + packed
         case .runs:
-            return [128] + runs(indices).flatMap { palette[$0.0] + length($0.1) }
+            let body: [UInt8] = runs(indices).flatMap { index, count -> [UInt8] in
+                palette[index] + length(count)
+            }
+            return [128] + body
         case .paletteRuns:
-            return [UInt8(128 + palette.count)] + palette.joined() + runs(indices).flatMap { index, count in
+            let body: [UInt8] = runs(indices).flatMap { index, count -> [UInt8] in
                 count == 1 ? [UInt8(index)] : [UInt8(index) | 0x80] + length(count)
             }
+            return [UInt8(128 + palette.count)] + paletteBytes + body
         }
     }
 

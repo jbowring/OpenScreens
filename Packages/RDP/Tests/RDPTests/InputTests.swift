@@ -156,11 +156,14 @@ struct MouseTests {
 
     @Test func wheelTurnsAreNineBitTwosComplement() {
         let mouse = RDPMouse()
-        #expect(mouse.wheel(vertical: 120, horizontal: 0, x: 1, y: 2) == [.mouse(flags: 0x0200 | 120, x: 1, y: 2)])
-        #expect(mouse.wheel(vertical: -120, horizontal: 0, x: 1, y: 2) == [.mouse(flags: 0x0200 | 0x0188, x: 1, y: 2)])
+        let up: UInt16 = 0x0200 | 120
+        let down: UInt16 = 0x0200 | 0x0188
+        let left: UInt16 = 0x0400 | 0x0100 | 0xE2
+        #expect(mouse.wheel(vertical: 120, horizontal: 0, x: 1, y: 2) == [.mouse(flags: up, x: 1, y: 2)])
+        #expect(mouse.wheel(vertical: -120, horizontal: 0, x: 1, y: 2) == [.mouse(flags: down, x: 1, y: 2)])
         // More than one event can carry is sent as several.
         #expect(mouse.wheel(vertical: 600, horizontal: 0, x: 0, y: 0).count == 3)
-        #expect(mouse.wheel(vertical: 0, horizontal: -30, x: 0, y: 0) == [.mouse(flags: 0x0400 | 0x0100 | 0xE2, x: 0, y: 0)])
+        #expect(mouse.wheel(vertical: 0, horizontal: -30, x: 0, y: 0) == [.mouse(flags: left, x: 0, y: 0)])
     }
 }
 

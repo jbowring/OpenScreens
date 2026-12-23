@@ -540,7 +540,8 @@ struct SessionTests {
         await session.stream.outgoing.letThrough()
         let answers = try await clipboardChunks(from: session.server, messages: 12)
         #expect(answers.count(where: \.isFirst) == 12)
-        #expect(answers.reduce(0) { $0 + $1.bytes.count } == 12 * (8 + 400_002))
+        let received: Int = answers.reduce(0) { $0 + $1.bytes.count }
+        #expect(received == 12 * (8 + 400_002))
         await session.client.disconnect()
     }
 

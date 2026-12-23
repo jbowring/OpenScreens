@@ -16,6 +16,18 @@ import XCTest
 @MainActor
 final class DecodedPicturePresentationTests: XCTestCase {
 
+    /// Reads a half-precision number. Swift has no `Float16` on Intel Macs.
+    private static func float(fromHalf bits: UInt16) -> Float {
+        let sign: Float = bits & 0x8000 == 0 ? 1 : -1
+        let exponent = Int(bits >> 10 & 0x1f)
+        let fraction = Float(bits & 0x3ff) / 1024
+        switch exponent {
+        case 0: return sign * Float(sign: .plus, exponent: -14, significand: fraction)
+        case 0x1f: return fraction == 0 ? sign * .infinity : .nan
+        default: return sign * Float(sign: .plus, exponent: exponent - 15, significand: 1 + fraction)
+        }
+    }
+
     // MARK: - What is shown
 
     func testAWholePictureAsTheDecoderMadeItIsShownAsItIs() throws {
@@ -145,7 +157,7 @@ final class DecodedPicturePresentationTests: XCTestCase {
                             texture.getBytes(&pixel, bytesPerRow: 8,
                                 from: MTLRegionMake2D(x, row, 1, 1), mipmapLevel: 0)
                             for channel in 0..<3 {
-                                let value = Float(Float16(bitPattern: pixel[channel]))
+                                let value = Self.float(fromHalf: pixel[channel])
                                 XCTAssertEqual(value, level, accuracy: level * 0.025)
                             }
                         }
@@ -1042,7 +1054,7 @@ final class DecodedPicturePresentationTests: XCTestCase {
         func send(_ unit: Data, endsThePicture: Bool) {
             // Version 2, payload type 100, one timestamp, one source.
             var packet = Data([
-                0x80, (endsThePicture ? 0x80 : 0) | 100,
+                0x80, UInt8((endsThePicture ? 0x80 : 0) | 100),
                 UInt8(sequence >> 8), UInt8(sequence & 0xff),
                 0, 0, 0, 1,
                 0, 0, 0, 7,

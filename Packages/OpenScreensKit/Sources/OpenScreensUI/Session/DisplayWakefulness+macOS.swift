@@ -33,11 +33,7 @@ final class DisplayWakefulnessView: WindowVisibilityView {
     }
 
     /// What the system was told, for as long as it is to hold.
-    private var activity: (any NSObjectProtocol)?
-
-    isolated deinit {
-        release()
-    }
+    private var activity: DisplayActivity?
 
     override func windowVisibilityMayHaveChanged() {
         update()
@@ -45,18 +41,23 @@ final class DisplayWakefulnessView: WindowVisibilityView {
 
     private func update() {
         guard isWanted, windowCanBeSeen else {
-            release()
+            activity = nil
             return
         }
         guard activity == nil else { return }
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: .idleDisplaySleepDisabled, reason: "A remote screen is being shown")
+        activity = DisplayActivity()
     }
+}
 
-    private func release() {
-        guard let activity else { return }
-        ProcessInfo.processInfo.endActivity(activity)
-        self.activity = nil
+/// Keeps the display awake for as long as it exists. Swift 6.2 rejects an
+/// isolated `deinit` on an `NSView`, so the view keeps one of these instead.
+@MainActor
+private final class DisplayActivity {
+    private let token = ProcessInfo.processInfo.beginActivity(
+        options: .idleDisplaySleepDisabled, reason: "A remote screen is being shown")
+
+    isolated deinit {
+        ProcessInfo.processInfo.endActivity(token)
     }
 }
 #endif

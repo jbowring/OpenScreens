@@ -149,11 +149,13 @@ extension SSHTests {
             // SSH_FXP_EXTENDED: type 200, id, the extension's name, then
             // what the extension defines: the old path and the new one.
             let name = Array("posix-rename@openssh.com".utf8)
-            let expected: [UInt8] = [0, 0, 0, UInt8(5 + 4 + name.count + 5 + 5)]
-                + [200, 0, 0, 0, 9]
-                + [0, 0, 0, UInt8(name.count)] + name
-                + [0, 0, 0, 1, 0x61]
-                + [0, 0, 0, 1, 0x62]
+            let nameLength = UInt8(name.count)
+            var expected: [UInt8] = [0, 0, 0, nameLength + 19]
+            expected += [200, 0, 0, 0, 9] as [UInt8]
+            expected += [0, 0, 0, nameLength] as [UInt8]
+            expected += name
+            expected += [0, 0, 0, 1, 0x61] as [UInt8]
+            expected += [0, 0, 0, 1, 0x62] as [UInt8]
             #expect(SFTPPacketCodec.encode(.posixRename(id: 9, from: "a", to: "b")) == Self.buffer(expected))
 
             // Another extension's request cannot be read: only its name is

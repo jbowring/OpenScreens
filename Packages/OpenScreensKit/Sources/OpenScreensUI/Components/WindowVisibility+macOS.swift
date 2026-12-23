@@ -54,10 +54,6 @@ class WindowVisibilityView: NSView {
     /// or less of the one it has can be seen.
     func windowVisibilityMayHaveChanged() {}
 
-    isolated deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self)

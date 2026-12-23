@@ -41,13 +41,13 @@ final class RTPDemuxerTests: XCTestCase {
         // Apple repeats a 2-byte DONL after the FU header in every fragment.
         let startPayload = Data([
             0x62, 0x01,       // FU NAL header, type 49
-            0x80 | 19,        // start, original NAL type 19
+            UInt8(0x80 | 19),        // start, original NAL type 19
             0xD4, 0x10,       // DONL (stripped)
             0xAA, 0xBB,
         ])
         let endPayload = Data([
             0x62, 0x01,
-            0x40 | 19,        // end, original NAL type 19
+            UInt8(0x40 | 19),        // end, original NAL type 19
             0xD4, 0x10,       // DONL (stripped)
             0xCC, 0xDD,
         ])
@@ -100,8 +100,8 @@ final class RTPDemuxerTests: XCTestCase {
     func testSequenceGapDropsInProgressFragment() throws {
         let demuxer = RTPDemuxer()
 
-        let startPayload = Data([0x62, 0x01, 0x80 | 19, 0xD4, 0x10, 0xAA])
-        let endPayload = Data([0x62, 0x01, 0x40 | 19, 0xD4, 0x10, 0xBB])
+        let startPayload = Data([0x62, 0x01, UInt8(0x80 | 19), 0xD4, 0x10, 0xAA])
+        let endPayload = Data([0x62, 0x01, UInt8(0x40 | 19), 0xD4, 0x10, 0xBB])
 
         XCTAssertTrue(demuxer.feedPacket(packet(sequence: 10, payload: startPayload)).isEmpty)
         XCTAssertTrue(demuxer.feedPacket(packet(sequence: 12, payload: endPayload)).isEmpty)
@@ -140,8 +140,8 @@ final class RTPDemuxerTests: XCTestCase {
 
     func testFragmentationUnitWithoutDONL() throws {
         let demuxer = RTPDemuxer(usesDecodingOrderNumbers: false)
-        let start = Data([0x62, 0x01, 0x80 | 19, 0xAA, 0xBB])
-        let end = Data([0x62, 0x01, 0x40 | 19, 0xCC, 0xDD])
+        let start = Data([0x62, 0x01, UInt8(0x80 | 19), 0xAA, 0xBB])
+        let end = Data([0x62, 0x01, UInt8(0x40 | 19), 0xCC, 0xDD])
 
         XCTAssertTrue(demuxer.feedPacket(packet(sequence: 40, payload: start)).isEmpty)
         let result = demuxer.feedPacket(packet(

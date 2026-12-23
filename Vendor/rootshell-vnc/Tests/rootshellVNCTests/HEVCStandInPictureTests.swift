@@ -286,12 +286,14 @@ final class HEVCStandInPictureTests: XCTestCase {
         func send(_ units: [Data], endsThePicture: Bool) {
             for (index, unit) in units.enumerated() {
                 let isLast = endsThePicture && index == units.count - 1
-                var packet = Data([
-                    0x80, (isLast ? 0x80 : 0) | 100,
+                let markerAndType: UInt8 = (isLast ? 0x80 : 0) | 100
+                let header: [UInt8] = [
+                    0x80, markerAndType,
                     UInt8(sequence >> 8), UInt8(sequence & 0xff),
                     0, 0, 0, 1,
                     0, 0, 0, 7,
-                ])
+                ]
+                var packet = Data(header)
                 packet.append(unit)
                 sequence += 1
                 manager.feedRTPData(packet)
@@ -641,12 +643,14 @@ private final class StreamReceiver: @unchecked Sendable {
     func send(_ units: [Data], endsThePicture: Bool = true) {
         for (index, unit) in units.enumerated() {
             let isLast = endsThePicture && index == units.count - 1
-            var packet = Data([
-                0x80, (isLast ? 0x80 : 0) | 100,
+            let markerAndType: UInt8 = (isLast ? 0x80 : 0) | 100
+            let header: [UInt8] = [
+                0x80, markerAndType,
                 UInt8(sequence >> 8), UInt8(sequence & 0xff),
                 0, 0, 0, 1,
                 0, 0, 0, 7,
-            ])
+            ]
+            var packet = Data(header)
             packet.append(unit)
             sequence &+= 1
             manager.feedRTPData(packet)

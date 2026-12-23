@@ -146,7 +146,7 @@ public final class LibraryStore {
     /// global tags (and any other tag already on the computer so it can still
     /// be removed).
     public func availableTags(for computer: Computer) -> (group: [String], global: [String]) {
-        let groupTags = group(of: computer).map { groupTags(for: $0.id) } ?? []
+        let groupTags = group(of: computer).map { self.groupTags(for: $0.id) } ?? []
         let groupLower = Set(groupTags.map { $0.lowercased() })
         let extras = computer.tags.filter { !groupLower.contains($0.lowercased()) }
         let globals = Self.sortedUniqueTags(globalTags + extras)

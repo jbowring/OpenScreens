@@ -71,7 +71,12 @@ struct PrivateSSHServer: Sendable {
                 in: scratch, hostKeyType: hostKeyType,
                 offersSFTP: offersSFTP, allowsForwarding: allowsForwarding)
         } catch {
+            // Swift 6.2 cannot cancel a test, so there the test fails instead.
+            #if compiler(>=6.3)
             try Test.cancel("Skipped: a private sshd could not be started here. \(error)")
+            #else
+            throw error
+            #endif
         }
         defer { server.stop() }
         return try await body(server)

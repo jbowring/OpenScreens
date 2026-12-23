@@ -55,7 +55,12 @@ enum ClientData {
         w.u8(0)
         w.u32le(selectedProtocol.rawValue)
         // The size of the screen in millimetres, at 96 pixels to the inch.
-        let millimetres = { (pixels: Int) in UInt32(Double(pixels) * 25.4 / 96 * 100 / Double(configuration.desktopScaleFactor)) }
+        let scale = Double(configuration.desktopScaleFactor)
+        let millimetres = { (pixels: Int) -> UInt32 in
+            let inches: Double = Double(pixels) / 96
+            let scaled: Double = inches * 25.4 * 100 / scale
+            return UInt32(scaled)
+        }
         w.u32le(millimetres(size.width))
         w.u32le(millimetres(size.height))
         w.u16le(0)                       // landscape
